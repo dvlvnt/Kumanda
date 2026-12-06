@@ -86,7 +86,7 @@ fun KTheme(content: @Composable () -> Unit) = MaterialTheme(
     content = content,
 )
 
-enum class Tone { LIGHT, DARK, ORANGE }
+enum class Tone { LIGHT, DARK, ORANGE, GREEN, RED }
 
 /**
  * Fiziksel tuş: altında ince bir kenar, basınca içine iner, telefon hafifçe titrer.
@@ -109,6 +109,8 @@ fun KeyCap(
         Tone.LIGHT -> K.Key to K.KeyEdge
         Tone.DARK -> K.Dark to K.DarkEdge
         Tone.ORANGE -> K.Orange to K.OrangeEdge
+        Tone.GREEN -> K.Green to Color(0xFF2A7A4D)
+        Tone.RED -> K.Red to Color(0xFF9E2D25)
     }
     val depth = 4.dp
     Box(

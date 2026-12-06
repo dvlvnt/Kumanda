@@ -4,6 +4,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -258,19 +265,19 @@ private fun Banner(state: St) {
 
 @Composable
 private fun Tabs(sel: Int, onSel: (Int) -> Unit) {
-    val items = listOf(Icons.Rounded.TouchApp to "Dokunmatik", Icons.Rounded.SmartDisplay to "Tuşlar", Icons.Rounded.Apps to "Aç")
+    val items = listOf(Icons.Rounded.TouchApp to "Dokunmatik", Icons.Rounded.SmartDisplay to "Tuşlar", Icons.Rounded.Apps to "Uygulamalar")
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(K.KeyEdge.copy(alpha = 0.45f)).padding(4.dp)) {
         items.forEachIndexed { i, (ic, label) ->
             val on = i == sel
-            Row(
-                Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp))
+            Column(
+                Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (on) K.Key else Color.Transparent)
                     .clickable { onSel(i) },
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Icon(ic, null, tint = if (on) K.Orange else K.Soft, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(label, style = T.bodyB.copy(color = if (on) K.Ink else K.Soft), maxLines = 1)
+                Icon(ic, null, tint = if (on) K.Orange else K.Soft, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.height(2.dp))
+                Text(label, style = T.key.copy(color = if (on) K.Ink else K.Soft, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -282,41 +289,58 @@ private fun Tabs(sel: Int, onSel: (Int) -> Unit) {
 
 @Composable
 private fun Dock(muted: Boolean, vol: Int, onType: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconKey(Icons.AutoMirrored.Rounded.ArrowBack, "Geri", Modifier.weight(1f).fillMaxHeight(), label = "Geri") { Tv.button("BACK") }
-        IconKey(Icons.Rounded.Home, "Ana ekran", Modifier.weight(1f).fillMaxHeight(), label = "Ana") { Tv.button("HOME") }
-        IconKey(Icons.Rounded.Keyboard, "Klavye", Modifier.weight(1f).fillMaxHeight(), label = "Yaz", onClick = onType)
-        VolumePill(Modifier.weight(2.3f).fillMaxHeight(), muted, vol)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WideKey(Icons.AutoMirrored.Rounded.ArrowBack, "Geri", Modifier.weight(1f).fillMaxHeight()) { Tv.button("BACK") }
+            WideKey(Icons.Rounded.Home, "Ana ekran", Modifier.weight(1f).fillMaxHeight()) { Tv.button("HOME") }
+            WideKey(Icons.Rounded.Keyboard, "Yaz", Modifier.weight(1f).fillMaxHeight(), onClick = onType)
+        }
+        VolumePill(Modifier.fillMaxWidth().height(68.dp), muted, vol)
     }
 }
 
-/** Tek parça ses tuşu: solda kıs, ortada seviye (dokununca sessiz), sağda aç. */
+/** Simge ve yazı yan yana: dar ekranda da sığar. */
+@Composable
+private fun WideKey(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    KeyCap(modifier, desc = label, onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = K.Ink, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = T.bodyB.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Büyük ses tuşu: solda kıs, ortada seviye ve sessiz, sağda aç. */
 @Composable
 private fun VolumePill(modifier: Modifier, muted: Boolean, vol: Int) {
-    Row(modifier.clip(RoundedCornerShape(20.dp)).background(K.Dark), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).fillMaxHeight().clickable { Tv.volDown() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Remove, "Sesi kıs", tint = Color.White, modifier = Modifier.size(26.dp))
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = "Sesi kıs", onClick = { Tv.volDown() }) {
+            Icon(Icons.Rounded.Remove, "Sesi kıs", tint = Color.White, modifier = Modifier.size(34.dp))
         }
-        Column(
-            Modifier.weight(1.1f).fillMaxHeight().clickable { Tv.mute() },
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        KeyCap(
+            Modifier.weight(1.15f).fillMaxHeight(), tone = if (muted) Tone.ORANGE else Tone.DARK,
+            shape = RoundedCornerShape(20.dp), desc = "Sessiz", onClick = { Tv.mute() },
         ) {
-            Icon(
-                if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, "Sessiz",
-                tint = if (muted) K.Orange else Color.White, modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.height(4.dp))
-            Canvas(Modifier.width(40.dp).height(4.dp)) {
-                drawRoundRect(Color.White.copy(alpha = 0.18f), cornerRadius = CornerRadius(2.dp.toPx()))
-                if (vol >= 0 && !muted) {
-                    drawRoundRect(K.Orange, size = Size(size.width * (vol.coerceIn(0, 100) / 100f).coerceAtLeast(0.04f), size.height), cornerRadius = CornerRadius(2.dp.toPx()))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, null,
+                    tint = Color.White, modifier = Modifier.size(26.dp),
+                )
+                Spacer(Modifier.height(4.dp))
+                if (muted) Text("Sessiz", style = T.key.copy(color = Color.White))
+                else Canvas(Modifier.width(54.dp).height(5.dp)) {
+                    drawRoundRect(Color.White.copy(alpha = 0.2f), cornerRadius = CornerRadius(3.dp.toPx()))
+                    if (vol >= 0) drawRoundRect(
+                        K.Orange, size = Size(size.width * (vol.coerceIn(0, 100) / 100f).coerceAtLeast(0.05f), size.height),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
                 }
+                if (!muted && vol >= 0) Text("$vol", style = T.key.copy(color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp))
             }
-            Spacer(Modifier.height(2.dp))
-            Text(if (vol >= 0) (if (muted) "Sessiz" else "$vol") else "Ses", style = T.key.copy(color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp))
         }
-        Box(Modifier.weight(1f).fillMaxHeight().clickable { Tv.volUp() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Add, "Sesi aç", tint = Color.White, modifier = Modifier.size(26.dp))
+        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = "Sesi aç", onClick = { Tv.volUp() }) {
+            Icon(Icons.Rounded.Add, "Sesi aç", tint = Color.White, modifier = Modifier.size(34.dp))
         }
     }
 }
@@ -565,7 +589,8 @@ private fun AppsTab() {
     val fg by Tv.foreground.collectAsState()
     val recent by Tv.recent.collectAsState()
     var q by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    var phase by remember { mutableIntStateOf(0) } // 0 bekliyor, 1 gönderiliyor, 2 açıldı, 3 olmadı
+    val busy = phase == 1
     val scope = rememberCoroutineScope()
     var clipText by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -574,35 +599,86 @@ private fun AppsTab() {
     }
     fun go(text: String) {
         if (busy || text.isBlank()) return
-        busy = true
-        scope.launch { if (Tv.open(text) && text == q) q = ""; busy = false }
+        q = text
+        phase = 1
+        scope.launch {
+            val started = System.currentTimeMillis()
+            val ok = Tv.open(text, quiet = true)
+            // gönderim animasyonu en az bir an görünsün
+            val wait = 700 - (System.currentTimeMillis() - started)
+            if (wait > 0) delay(wait)
+            phase = if (ok) 2 else 3
+            delay(4000)
+            if (phase == 2 || phase == 3) phase = 0
+        }
     }
+    val edge by animateColorAsState(
+        when (phase) { 1 -> K.Orange; 2 -> K.Green; 3 -> K.Red; else -> Color.Transparent }, tween(300), label = "edge",
+    )
 
     LazyVerticalGrid(
-        GridCells.Fixed(4), Modifier.fillMaxSize(),
+        GridCells.Adaptive(82.dp), Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 8.dp),
     ) {
-        item(span = { GridItemSpan(4) }) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(K.Panel).padding(16.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(K.Panel)
+                    .border(2.dp, edge, RoundedCornerShape(22.dp)).padding(16.dp),
+            ) {
                 Text("Televizyonda aç", style = T.h)
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        Field(q, { q = it }, "Link yapıştır ya da ara", Icons.Rounded.Language, onGo = { go(q) }) {
+                        Field(q, { q = it; if (phase != 1) phase = 0 }, "Link yapıştır ya da ara", Icons.Rounded.Language, onGo = { go(q) }) {
                             if (q.isEmpty()) IconButton(onClick = { clip(ctx)?.let { q = it } }) { Icon(Icons.Rounded.ContentPaste, "Yapıştır", tint = K.Soft) }
-                            else IconButton(onClick = { q = "" }) { Icon(Icons.Rounded.Close, "Temizle", tint = K.Soft) }
+                            else IconButton(onClick = { q = ""; phase = 0 }) { Icon(Icons.Rounded.Close, "Temizle", tint = K.Soft) }
                         }
                     }
                     Spacer(Modifier.width(10.dp))
-                    val can = q.isNotBlank() && !busy
-                    KeyCap(Modifier.size(56.dp), tone = if (can) Tone.ORANGE else Tone.LIGHT, desc = "Aç", onClick = { go(q) }) {
-                        Text(if (busy) "…" else "Aç", style = T.bodyB.copy(color = if (can) Color.White else K.KeyEdge))
+                    val can = q.isNotBlank()
+                    KeyCap(
+                        Modifier.size(56.dp),
+                        tone = when { phase == 2 -> Tone.GREEN; phase == 3 -> Tone.RED; can -> Tone.ORANGE; else -> Tone.LIGHT },
+                        desc = "Aç", onClick = { go(q) },
+                    ) {
+                        AnimatedContent(phase, transitionSpec = { (scaleIn() + fadeIn()) togetherWith fadeOut() }, label = "btn") { ph ->
+                            when (ph) {
+                                1 -> CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 3.dp)
+                                2 -> Icon(Icons.Rounded.Check, "Açıldı", tint = Color.White, modifier = Modifier.size(30.dp))
+                                3 -> Icon(Icons.Rounded.Close, "Olmadı", tint = Color.White, modifier = Modifier.size(28.dp))
+                                else -> Text("Aç", style = T.bodyB.copy(color = if (can) Color.White else K.KeyEdge))
+                            }
+                        }
                     }
                 }
-                // ne olacağını önceden söyle
+                // durum: gönderiliyor / açıldı / olmadı; yoksa ne olacağını önceden söyle
                 val tg = Tv.target(q)
-                if (tg != null) {
+                if (phase == 1) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Televizyona gönderiliyor…", style = T.bodyB.copy(color = K.Orange))
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = K.Orange, trackColor = K.KeyEdge.copy(alpha = 0.5f))
+                } else if (phase == 2 || phase == 3) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(if (phase == 2) K.Green else K.Red), contentAlignment = Alignment.Center) {
+                            Icon(if (phase == 2) Icons.Rounded.Check else Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                if (phase == 2) when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Search -> "Arama açıldı"; else -> "Televizyonda açıldı" }
+                                else "Açılamadı",
+                                style = T.bodyB.copy(color = if (phase == 2) K.Green else K.Red),
+                            )
+                            Text(
+                                if (phase == 2) "Televizyon ekranına bak" else "Televizyon açık ve bağlı mı? Tekrar dene.",
+                                style = T.small,
+                            )
+                        }
+                    }
+                } else if (tg != null) {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -625,7 +701,7 @@ private fun AppsTab() {
                     Spacer(Modifier.height(12.dp))
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.Orange.copy(alpha = 0.1f))
-                            .clickable { go(c); clipText = null }.padding(12.dp),
+                            .clickable { clipText = null; go(c) }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Rounded.ContentPaste, null, tint = K.Orange, modifier = Modifier.size(18.dp))
@@ -658,8 +734,8 @@ private fun AppsTab() {
                 }
             }
         }
-        item(span = { GridItemSpan(4) }) { Text("Uygulamalar", style = T.h, modifier = Modifier.padding(top = 6.dp)) }
-        if (apps.isEmpty()) item(span = { GridItemSpan(4) }) {
+        item(span = { GridItemSpan(maxLineSpan) }) { Text("Uygulamalar", style = T.h, modifier = Modifier.padding(top = 6.dp)) }
+        if (apps.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("Liste yükleniyor…", style = T.small, modifier = Modifier.padding(vertical = 20.dp).clickable { scope.launch { Tv.loadApps() } })
         }
         items(apps, key = { it.id }) { a -> AppTile(a, a.id == fg) }

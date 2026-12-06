@@ -373,18 +373,20 @@ object Tv {
     }
 
     /** Televizyonda açar; tarayıcı isteği reddederse tarayıcı uygulamasını doğrudan dener. */
-    suspend fun open(raw: String): Boolean {
+    suspend fun open(raw: String, quiet: Boolean = false): Boolean {
         val tg = target(raw) ?: return false
         if (state.value != St.READY) { say("Televizyon bağlı değil"); return false }
+        fun good(r: JSONObject?) = r != null && r.optBoolean("returnValue", true)
         val ok = when (tg) {
-            is Target.Video -> ask("ssap://system.launcher/launch", JSONObject().put("id", "youtube.leanback.v4").put("contentId", tg.id)) != null
-            else -> ask("ssap://system.launcher/open", JSONObject().put("target", tg.url)) != null ||
-                ask("ssap://system.launcher/launch", JSONObject().put("id", "com.webos.app.browser").put("target", tg.url)) != null
+            is Target.Video -> good(ask("ssap://system.launcher/launch", JSONObject().put("id", "youtube.leanback.v4").put("contentId", tg.id)))
+            else -> good(ask("ssap://system.launcher/open", JSONObject().put("target", tg.url))) ||
+                good(ask("ssap://system.launcher/launch", JSONObject().put("id", "com.webos.app.browser").put("target", tg.url)))
         }
-        if (ok) {
-            remember(raw.trim())
-            say(when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Search -> "Arama açıldı"; is Target.Site -> "${tg.host} açıldı" })
-        } else say("Televizyon açamadı")
+        if (ok) remember(raw.trim())
+        if (!quiet) {
+            if (ok) say(when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Search -> "Arama açıldı"; is Target.Site -> "${tg.host} açıldı" })
+            else say("Televizyon açamadı")
+        }
         return ok
     }
 
