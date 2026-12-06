@@ -202,7 +202,7 @@ fun Remote() {
             Spacer(Modifier.height(12.dp))
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { t ->
+                AnimatedContent(tab, transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(80)) }, label = "tab") { t ->
                     when (t) {
                         0 -> TouchTab()
                         1 -> KeysTab(onChannels = { sheet = Sheet.CHANNELS }, onInputs = { sheet = Sheet.INPUTS })
@@ -567,7 +567,7 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
                 }
                 Column(Modifier.weight(1.05f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelRocker(Modifier.weight(1f).fillMaxWidth(), typed.ifEmpty { ch?.number ?: "" }, typed.isNotEmpty())
-                    IconKey(Icons.Rounded.FormatListNumbered, L("Kanal listesi", "Channel list", "Lista kanałów"), Modifier.fillMaxWidth().height(50.dp), label = L("Liste", "List", "Lista"), onClick = onChannels)
+                    IconKey(Icons.Rounded.FormatListNumbered, L("Kanal listesi", "Channel list", "Lista kanałów"), Modifier.fillMaxWidth().height(50.dp), label = L("Kanallar", "Channels", "Kanały"), onClick = onChannels)
                     IconKey(Icons.Rounded.Info, L("Bilgi", "Info", "Info"), Modifier.fillMaxWidth().height(50.dp), label = L("Bilgi", "Info", "Info")) { Tv.button("INFO") }
                 }
             }
@@ -693,7 +693,7 @@ private fun AppsTab() {
     val scope = rememberCoroutineScope()
     var clipText by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        if (apps.isEmpty()) Tv.loadApps()
+        scope.launch { Tv.loadApps() }
         clipText = clip(ctx)?.takeIf { Tv.target(it) !is Target.Search && it !in Tv.recent.value }
     }
     val kb = LocalSoftwareKeyboardController.current
@@ -869,7 +869,7 @@ private fun Field(
 
 @Composable
 private fun AppTile(a: AppItem, active: Boolean) {
-    val bmp by produceState<Bitmap?>(null, a.icon) { value = a.icon?.let { Tv.icon(it) } }
+    val bmp by produceState(a.icon?.let { Tv.iconNow(it) }, a.icon) { if (value == null) value = a.icon?.let { Tv.icon(it) } }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { Tv.launch(a.id) }) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))

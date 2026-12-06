@@ -169,6 +169,13 @@ object Tv {
         p = c.getSharedPreferences("tv", Context.MODE_PRIVATE)
         pairing = c.assets.open("pairing.json").bufferedReader().use { it.readText() }
         recent.value = p.getString("recent", "")!!.split('\n').filter { it.isNotBlank() }
+        iconDir = java.io.File(c.cacheDir, "icons").apply { mkdirs() }
+        // son bilinen uygulama listesi: sekme beklemeden dolu açılır
+        runCatching {
+            val a = JSONArray(p.getString("apps", "[]"))
+            apps.value = (0 until a.length()).map { a.getJSONObject(it) }.map { AppItem(it.getString("id"), it.getString("title"), it.optString("icon").ifBlank { null }) }
+        }
+        scope.launch { apps.value.forEach { a -> a.icon?.let { icon(it) } } }
     }
 
     /** LG sertifikası ya da ilk görülen sertifika (sonra hep o) kabul edilir. */
@@ -390,9 +397,16 @@ object Tv {
     suspend fun loadApps() {
         val r = ask("ssap://com.webos.applicationManager/listLaunchPoints") ?: return
         val a = r.optJSONArray("launchPoints") ?: JSONArray()
-        apps.value = (0 until a.length()).map { a.getJSONObject(it) }
+        val l = (0 until a.length()).map { a.getJSONObject(it) }
             .filter { !it.optBoolean("hidden") }
             .map { AppItem(it.optString("id"), it.optString("title"), it.optString("largeIcon").ifBlank { it.optString("icon") }.ifBlank { null }) }
+        if (l.isEmpty()) return
+        if (l != apps.value) {
+            apps.value = l
+            p.edit().putString("apps", JSONArray().apply { l.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("icon", it.icon ?: "")) } }.toString()).apply()
+        }
+        // simgeleri önceden indir; sekme açılınca hazır olsun
+        l.forEach { a -> a.icon?.let { icon(it) } }
     }
 
     // ---------------- imleç ve tuşlar ----------------
@@ -639,11 +653,23 @@ object Tv {
     // ---------------- uygulama simgeleri ----------------
 
     private val icons = ConcurrentHashMap<String, Bitmap>()
+    private var iconDir: java.io.File? = null
 
+    /** Bellekte varsa hemen verir (ekranda gecikme olmasın diye). */
+    fun iconNow(url: String): Bitmap? = icons[url]
+
+    /** Önce bellek, sonra telefondaki kopya, en son televizyondan indirir ve saklar. */
     suspend fun icon(url: String): Bitmap? = icons[url] ?: withContext(Dispatchers.IO) {
+        val name = MessageDigest.getInstance("SHA-1").digest(url.substringAfter("/resources/", url).toByteArray()).joinToString("") { "%02x".format(it) }
+        val f = iconDir?.let { java.io.File(it, "$name.png") }
+        val disk = f?.takeIf { it.exists() }?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+        if (disk != null) { icons[url] = disk; return@withContext disk }
         runCatching {
             http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                r.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                r.body?.bytes()?.let { b ->
+                    runCatching { f?.writeBytes(b) }
+                    BitmapFactory.decodeByteArray(b, 0, b.size)
+                }
             }
         }.getOrNull()?.also { icons[url] = it }
     }
