@@ -290,9 +290,12 @@ private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             val c = ch
-            if (state == St.READY && c != null) {
-                // şu anki kanal öne çıkar: numara turuncu kutuda, adı büyük
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            val fg by Tv.foreground.collectAsState()
+            val appsList by Tv.apps.collectAsState()
+            val isHome = fg.isBlank() || fg == "com.webos.app.home" || fg.contains("launcher", true)
+            when {
+                // canlı yayın: kanal numarası turuncu kutuda, adı büyük
+                state == St.READY && fg == Tv.LIVE && c != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         c.number, style = T.h.copy(color = Color.White, fontSize = 17.sp),
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(K.Orange).padding(horizontal = 8.dp, vertical = 1.dp),
@@ -301,7 +304,20 @@ private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text(c.name.ifBlank { L("Kanal ${c.number}", "Channel ${c.number}", "Kanał ${c.number}") }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            } else Text(Tv.name, style = T.h, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // bir uygulama açık: simgesi ve adı (Netflix, YouTube…)
+                state == St.READY && !isHome -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    val app = appsList.firstOrNull { it.id == fg }
+                    val bmp by produceState(app?.icon?.let { Tv.iconNow(it) }, app?.icon) { if (value == null) value = app?.icon?.let { Tv.icon(it) } }
+                    val b = bmp
+                    if (b != null) {
+                        Image(b.asImageBitmap(), null, Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(Tv.placeName(Tv.Place(fg, null)) ?: fg, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                state == St.READY -> Text(L("Ana ekran", "Home screen", "Ekran główny"), style = T.h.copy(fontSize = 19.sp), maxLines = 1)
+                else -> Text(Tv.name, style = T.h, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when (state) {
