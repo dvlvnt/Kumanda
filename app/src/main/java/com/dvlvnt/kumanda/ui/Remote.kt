@@ -345,7 +345,7 @@ private fun Dock(muted: Boolean, vol: Int, onType: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WideKey(Icons.AutoMirrored.Rounded.ArrowBack, L("Geri", "Back", "Wstecz"), Modifier.weight(1f).fillMaxHeight()) { Tv.button("BACK") }
-            WideKey(Icons.Rounded.Home, L("Ana ekran", "Home", "Ekran główny"), Modifier.weight(1f).fillMaxHeight()) { Tv.button("HOME") }
+            WideKey(Icons.Rounded.Home, L("Ana", "Home", "Start"), Modifier.weight(1f).fillMaxHeight()) { Tv.button("HOME") }
             WideKey(Icons.Rounded.Keyboard, L("Yaz", "Type", "Pisz"), Modifier.weight(1f).fillMaxHeight(), onClick = onType)
         }
         VolumePill(Modifier.fillMaxWidth().height(68.dp), muted, vol)
@@ -359,7 +359,7 @@ private fun WideKey(icon: ImageVector, label: String, modifier: Modifier, onClic
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = K.Ink, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(6.dp))
-            Text(label, style = T.bodyB.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = T.bodyB.copy(fontSize = if (label.length > 6) 12.sp else 14.sp), maxLines = 1, softWrap = false)
         }
     }
 }

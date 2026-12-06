@@ -116,11 +116,10 @@ object Idle {
     /** Saniye: 0 kapalı, -1 sürekli. */
     fun keep(c: Context): Int {
         val p = prefs(c)
-        if (p.contains("keepS")) return p.getInt("keepS", 600)
-        val old = p.getInt("keep", 10)
-        return if (old <= 0) old else old * 60
+        // varsayılan 30 sn
+        return p.getInt("keepS2", 30)
     }
-    fun setKeep(c: Context, sec: Int) { prefs(c).edit().putInt("keepS", sec).apply(); touch() }
+    fun setKeep(c: Context, sec: Int) { prefs(c).edit().putInt("keepS2", sec).apply(); touch() }
 
     /** Kararma (bekleme ekranı) açık mı; varsayılan kapalı. */
     fun dimOn(c: Context) = prefs(c).getBoolean("dim", false)
