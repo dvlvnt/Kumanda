@@ -48,6 +48,7 @@ sealed interface Target {
     data class Site(override val url: String, val host: String) : Target
     data class Video(override val url: String, val id: String) : Target
     data class Search(override val url: String, val query: String) : Target
+    data class Netflix(override val url: String, val path: String) : Target
 }
 
 /**
@@ -408,6 +409,8 @@ object Tv {
         }
         if (withScheme != null) {
             ytRe.find(withScheme)?.groupValues?.get(1)?.let { return Target.Video(withScheme, it) }
+            Regex("netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?((?:title|watch)/\\d+)", RegexOption.IGNORE_CASE).find(withScheme)?.groupValues?.get(1)
+                ?.let { return Target.Netflix(withScheme, it) }
             val host = runCatching { java.net.URI(withScheme.replace(" ", "%20")).host }.getOrNull()?.removePrefix("www.") ?: cand
             return Target.Site(withScheme.replace(" ", "%20"), host)
         }
@@ -421,12 +424,13 @@ object Tv {
         fun good(r: JSONObject?) = r != null && r.optBoolean("returnValue", true)
         val ok = when (tg) {
             is Target.Video -> good(ask("ssap://system.launcher/launch", JSONObject().put("id", "youtube.leanback.v4").put("contentId", tg.id)))
+            is Target.Netflix -> good(ask("ssap://system.launcher/launch", JSONObject().put("id", "netflix").put("contentId", "m=https://www.netflix.com/${tg.path}&source_type=4")))
             else -> good(ask("ssap://system.launcher/open", JSONObject().put("target", tg.url))) ||
                 good(ask("ssap://system.launcher/launch", JSONObject().put("id", "com.webos.app.browser").put("target", tg.url)))
         }
         if (ok) remember(raw.trim())
         if (!quiet) {
-            if (ok) say(when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Search -> "Arama açıldı"; is Target.Site -> "${tg.host} açıldı" })
+            if (ok) say(when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Netflix -> "Netflix'te açıldı"; is Target.Search -> "Arama açıldı"; is Target.Site -> "${tg.host} açıldı" })
             else say("Televizyon açamadı")
         }
         return ok
@@ -437,6 +441,17 @@ object Tv {
         recent.value = l
         p.edit().putString("recent", l.joinToString("\n")).apply()
     }
+
+    /** Netflix kendi ekran klavyesini kullanır; aramayı doğrudan Netflix'e iletiriz. */
+    suspend fun netflixSearch(q: String): Boolean {
+        val t = q.trim()
+        if (t.isEmpty() || state.value != St.READY) return false
+        val enc = java.net.URLEncoder.encode(t, "UTF-8").replace("+", "%20")
+        val r = ask("ssap://system.launcher/launch", JSONObject().put("id", "netflix").put("contentId", "m=https://www.netflix.com/search?q=$enc&source_type=4"))
+        return r != null && r.optBoolean("returnValue", true)
+    }
+
+    val inNetflix: Boolean get() = foreground.value.contains("netflix", true)
 
     fun forgetRecent(s: String) {
         val l = recent.value.filter { it != s }

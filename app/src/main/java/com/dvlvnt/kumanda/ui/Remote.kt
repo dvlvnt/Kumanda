@@ -65,6 +65,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Backspace
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.FastForward
@@ -274,17 +277,21 @@ private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
                     Text(c.name.ifBlank { "Kanal ${c.number}" }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else Text(Tv.name, style = T.h, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                when (state) {
-                    St.READY -> listOfNotNull(
-                        if (c != null) Tv.name else null,
-                        if (vol >= 0) (if (muted) "Ses kapalı" else "Ses $vol") else null,
-                    ).joinToString("  ·  ").ifBlank { "Bağlı" }
-                    St.FAIL -> "Bağlı değil"
-                    else -> "Bağlanıyor…"
-                },
-                style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when (state) {
+                        St.READY -> listOfNotNull(
+                            if (c != null) Tv.name else null,
+                            if (vol >= 0) (if (muted) "Ses kapalı" else "Ses $vol") else null,
+                        ).joinToString("  ·  ").ifBlank { "Bağlı" }
+                        St.FAIL -> "Bağlı değil"
+                        else -> "Bağlanıyor…"
+                    },
+                    style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(8.dp))
+                PhoneBattery()
+            }
         }
         IconKey(Icons.Rounded.MoreHoriz, "Ayarlar", Modifier.size(46.dp), shape = CircleShape, onClick = onMenu)
         Spacer(Modifier.width(10.dp))
@@ -737,7 +744,7 @@ private fun AppsTab() {
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
-                                if (phase == 2) when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Search -> "Arama açıldı"; else -> "Televizyonda açıldı" }
+                                if (phase == 2) when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Netflix -> "Netflix'te açıldı"; is Target.Search -> "Arama açıldı"; else -> "Televizyonda açıldı" }
                                 else "Açılamadı",
                                 style = T.bodyB.copy(color = if (phase == 2) K.Green else K.Red),
                             )
@@ -758,6 +765,7 @@ private fun AppsTab() {
                         Text(
                             when (tg) {
                                 is Target.Video -> "YouTube uygulamasında açılacak"
+                                is Target.Netflix -> "Netflix uygulamasında açılacak"
                                 is Target.Search -> "Google'da aranacak: “${tg.query}”"
                                 is Target.Site -> "Tarayıcıda açılacak: ${tg.host}"
                             },
@@ -794,7 +802,7 @@ private fun AppsTab() {
                             Icon(Icons.Rounded.History, null, tint = K.Soft, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                when (t) { is Target.Site -> t.host; is Target.Video -> "YouTube videosu"; is Target.Search -> t.query; null -> r },
+                                when (t) { is Target.Site -> t.host; is Target.Video -> "YouTube videosu"; is Target.Netflix -> "Netflix"; is Target.Search -> t.query; null -> r },
                                 style = T.bodyB, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                             )
                             IconButton(onClick = { Tv.forgetRecent(r) }) { Icon(Icons.Rounded.Close, "Listeden kaldır", tint = K.KeyEdge, modifier = Modifier.size(18.dp)) }
@@ -857,38 +865,126 @@ private fun AppTile(a: AppItem, active: Boolean) {
 
 @Composable
 private fun TypeSheet() {
+    val fg by Tv.foreground.collectAsState()
+    val netflix = fg.contains("netflix", true)
     var text by remember { mutableStateOf("") }
+    var phase by remember { mutableIntStateOf(0) } // Netflix araması: 0, 1 gönderiliyor, 2 oldu, 3 olmadı
     val fr = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val kb = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    fun netflixGo() {
+        if (text.isBlank() || phase == 1) return
+        kb?.hide()
+        phase = 1
+        scope.launch { phase = if (Tv.netflixSearch(text)) 2 else 3; delay(3500); if (phase != 1) phase = 0 }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-        Text("Televizyona yaz", style = T.h)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (netflix) {
+                Text("N", style = T.h.copy(color = Color.White), modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFE50914)).padding(horizontal = 8.dp))
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(if (netflix) "Netflix'te ara" else "Televizyona yaz", style = T.h)
+        }
         Spacer(Modifier.height(4.dp))
-        Text("Önce televizyonda bir yazı alanı seç (arama kutusu gibi). Burada yazdığın anında oraya gider.", style = T.small)
+        Text(
+            if (netflix) "Netflix kendi ekran klavyesini kullanıyor, oraya harf harf yazmak zor. Aradığını burada yaz, “Netflix'te ara”ya bas; Netflix sonuçlarla açılır."
+            else "Önce televizyonda bir yazı alanı seç (arama kutusu gibi). Burada yazdığın anında oraya gider.",
+            style = T.small,
+        )
         Spacer(Modifier.height(12.dp))
         BasicTextField(
             text,
             { n ->
-                val old = text
-                val common = old.commonPrefixWith(n).length
-                if (old.length > common) Tv.erase(old.length - common)
-                if (n.length > common) Tv.type(n.substring(common))
+                if (!netflix) {
+                    val old = text
+                    val common = old.commonPrefixWith(n).length
+                    if (old.length > common) Tv.erase(old.length - common)
+                    if (n.length > common) Tv.type(n.substring(common))
+                }
                 text = n
+                if (phase != 1) phase = 0
             },
             singleLine = true,
             textStyle = T.title.copy(fontSize = 22.sp),
             cursorBrush = SolidColor(K.Orange),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { Tv.enter() }),
+            keyboardActions = KeyboardActions(onSearch = { if (netflix) netflixGo() else Tv.enter() }),
             modifier = Modifier.fillMaxWidth().focusRequester(fr).clip(RoundedCornerShape(16.dp)).background(K.Key).padding(16.dp),
-            decorationBox = { inner -> Box { if (text.isEmpty()) Text("Yazmaya başla", style = T.title.copy(fontSize = 22.sp, color = K.KeyEdge)); inner() } },
+            decorationBox = { inner ->
+                Box { if (text.isEmpty()) Text(if (netflix) "Film ya da dizi adı" else "Yazmaya başla", style = T.title.copy(fontSize = 22.sp, color = K.KeyEdge)); inner() }
+            },
         )
+        if (phase != 0) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (phase) {
+                    1 -> CircularProgressIndicator(Modifier.size(18.dp), color = K.Orange, strokeWidth = 2.dp)
+                    else -> Icon(if (phase == 2) Icons.Rounded.Check else Icons.Rounded.Close, null, tint = if (phase == 2) K.Green else K.Red, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when (phase) { 1 -> "Netflix'e gönderiliyor…"; 2 -> "Netflix'te arandı, televizyona bak"; else -> "Netflix kabul etmedi" },
+                    style = T.bodyB.copy(color = when (phase) { 2 -> K.Green; 3 -> K.Red; else -> K.Orange }),
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.height(54.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IconKey(Icons.Rounded.Backspace, "Hepsini sil", Modifier.weight(1f).fillMaxHeight(), label = "Temizle") {
-                if (text.isNotEmpty()) Tv.erase(text.length); text = ""
+                if (text.isNotEmpty() && !netflix) Tv.erase(text.length); text = ""; phase = 0
             }
-            IconKey(Icons.AutoMirrored.Rounded.KeyboardReturn, "Gönder", Modifier.weight(1f).fillMaxHeight(), tone = Tone.ORANGE, label = "Ara / Enter") { Tv.enter() }
+            if (netflix) KeyCap(Modifier.weight(1.4f).fillMaxHeight(), tone = Tone.RED, desc = "Netflix'te ara", onClick = { netflixGo() }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Search, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Netflix'te ara", style = T.bodyB.copy(color = Color.White))
+                }
+            }
+            else IconKey(Icons.AutoMirrored.Rounded.KeyboardReturn, "Gönder", Modifier.weight(1f).fillMaxHeight(), tone = Tone.ORANGE, label = "Ara / Enter") { Tv.enter() }
         }
+        if (!netflix) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Netflix'te mi arayacaksın? Yaz ve buraya dokun",
+                style = T.bodyB.copy(color = Color(0xFFB20710), fontSize = 14.sp),
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { netflixGo() }.padding(vertical = 6.dp),
+            )
+        }
+    }
+}
+
+/** Telefonun pil durumu (kumanda olarak kullanılan telefonun şarjı bitmesin diye). */
+@Composable
+fun PhoneBattery(color: Color = K.Soft) {
+    val ctx = LocalContext.current
+    val bat by produceState(-1 to false) {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+                val lv = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                val sc = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+                val st = i.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+                value = (if (lv >= 0 && sc > 0) lv * 100 / sc else -1) to
+                    (st == android.os.BatteryManager.BATTERY_STATUS_CHARGING || st == android.os.BatteryManager.BATTERY_STATUS_FULL)
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            ctx, r, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        awaitDispose { runCatching { ctx.unregisterReceiver(r) } }
+    }
+    val (lv, chg) = bat
+    if (lv < 0) return
+    val low = lv <= 15 && !chg
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            when { chg -> Icons.Rounded.BatteryChargingFull; low -> Icons.Rounded.BatteryAlert; else -> Icons.Rounded.BatteryStd },
+            "Telefon pili", tint = if (low) K.Red else if (chg) K.Green else color, modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(2.dp))
+        Text("%$lv", style = T.small.copy(color = if (low) K.Red else color, fontSize = 12.sp))
     }
 }
 
@@ -1155,6 +1251,8 @@ fun Standby() {
         ) {
             Text(fmt.format(java.util.Date(now)), style = T.title.copy(color = Color(0xFF4A4A4A), fontSize = 64.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
             ch?.let { Text("Kanal ${it.number}  ${it.name}", style = T.small.copy(color = Color(0xFF3A3A3A))) }
+            Spacer(Modifier.height(4.dp))
+            PhoneBattery(Color(0xFF3A3A3A))
         }
     }
 }
