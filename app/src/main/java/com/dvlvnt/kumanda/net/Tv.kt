@@ -39,6 +39,16 @@ enum class St { IDLE, CONNECTING, PROMPT, READY, FAIL }
 
 data class Found(val ip: String, val name: String)
 data class AppItem(val id: String, val title: String, val icon: String?)
+data class Channel(val id: String, val number: String, val name: String)
+data class Input(val id: String, val label: String, val connected: Boolean)
+
+/** Bir metnin televizyonda ne yapacağı: site, YouTube videosu ya da arama. */
+sealed interface Target {
+    val url: String
+    data class Site(override val url: String, val host: String) : Target
+    data class Video(override val url: String, val id: String) : Target
+    data class Search(override val url: String, val query: String) : Target
+}
 
 /**
  * LG webOS televizyonla yerel ağ üzerinden konuşur (SSAP protokolü).
@@ -51,6 +61,12 @@ object Tv {
     val muted = MutableStateFlow(false)
     val apps = MutableStateFlow<List<AppItem>>(emptyList())
     val foreground = MutableStateFlow("")
+    val channel = MutableStateFlow<Channel?>(null)
+    /** Ekranın üstünde kısa süre görünen bilgi. */
+    val note = MutableStateFlow<Pair<Long, String>?>(null)
+    val recent = MutableStateFlow<List<String>>(emptyList())
+
+    fun say(msg: String) { note.value = System.currentTimeMillis() to msg }
 
     private lateinit var p: SharedPreferences
     private lateinit var pairing: String
@@ -78,6 +94,7 @@ object Tv {
         if (::p.isInitialized) return
         p = c.getSharedPreferences("tv", Context.MODE_PRIVATE)
         pairing = c.assets.open("pairing.json").bufferedReader().use { it.readText() }
+        recent.value = p.getString("recent", "")!!.split('\n').filter { it.isNotBlank() }
     }
 
     /** LG sertifikası ya da ilk görülen sertifika (sonra hep o) kabul edilir. */
@@ -187,6 +204,7 @@ object Tv {
         pointer?.cancel(); pointer = null
         ws?.cancel(); ws = null
         pending.clear(); subs.clear()
+        channel.value = null
     }
 
     private fun register(signed: Boolean) {
@@ -266,6 +284,10 @@ object Tv {
         subscribe("ssap://com.webos.applicationManager/getForegroundAppInfo") { pl ->
             foreground.value = pl.optString("appId")
         }
+        subscribe("ssap://tv/getCurrentChannel") { pl ->
+            val id = pl.optString("channelId")
+            channel.value = if (id.isBlank()) null else Channel(id, pl.optString("channelNumber"), pl.optString("channelName"))
+        }
         openPointer()
         ask("ssap://com.webos.service.connectionmanager/getinfo")?.let { r ->
             val mac = r.optJSONObject("wifiInfo")?.optString("macAddress")?.takeIf { it.isNotBlank() }
@@ -327,22 +349,88 @@ object Tv {
     fun enter() = fire("ssap://com.webos.service.ime/sendEnterKey")
     fun toast(msg: String) = fire("ssap://system.notifications/createToast", JSONObject().put("message", msg))
 
-    /** Bir bağlantıyı televizyonda açar: YouTube linki YouTube uygulamasında, diğerleri tarayıcıda. */
-    fun openLink(raw: String) {
-        val url = raw.trim().let { if (it.startsWith("http")) it else "https://$it" }
-        val yt = Regex("(?:youtube\\.com/(?:watch\\?v=|shorts/|live/)|youtu\\.be/)([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1)
-        if (yt != null) fire("ssap://system.launcher/launch", JSONObject().put("id", "youtube.leanback.v4").put("contentId", yt))
-        else fire("ssap://system.launcher/open", JSONObject().put("target", url))
+    private val ytRe = Regex("(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\\.be/)([A-Za-z0-9_-]{11})")
+    private val hostRe = Regex("^(?:[a-z0-9-]+\\.)+[a-z]{2,}(?::\\d+)?(?:[/?#].*)?$", RegexOption.IGNORE_CASE)
+    private val ipRe = Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?(?:[/?#].*)?$")
+
+    /** Yazılanı her zaman aynı kurala göre yorumlar. */
+    fun target(raw: String): Target? {
+        val t = raw.trim()
+        if (t.isEmpty()) return null
+        val linkInText = Regex("https?://\\S+").find(t)?.value
+        val cand = linkInText ?: t
+        val withScheme = when {
+            cand.startsWith("http://", true) || cand.startsWith("https://", true) -> cand
+            !cand.contains(' ') && (hostRe.matches(cand) || ipRe.matches(cand)) -> "https://$cand"
+            else -> null
+        }
+        if (withScheme != null) {
+            ytRe.find(withScheme)?.groupValues?.get(1)?.let { return Target.Video(withScheme, it) }
+            val host = runCatching { java.net.URI(withScheme.replace(" ", "%20")).host }.getOrNull()?.removePrefix("www.") ?: cand
+            return Target.Site(withScheme.replace(" ", "%20"), host)
+        }
+        return Target.Search("https://www.google.com/search?q=" + java.net.URLEncoder.encode(t, "UTF-8"), t)
     }
 
-    /** Arama: kelime yazılırsa tarayıcıda Google araması açar. */
-    fun openOrSearch(q: String) {
-        val t = q.trim()
-        if (t.isEmpty()) return
-        val looksLink = t.contains('.') && !t.contains(' ')
-        if (looksLink) openLink(t)
-        else fire("ssap://system.launcher/open", JSONObject().put("target", "https://www.google.com/search?q=" + java.net.URLEncoder.encode(t, "UTF-8")))
+    /** Televizyonda açar; tarayıcı isteği reddederse tarayıcı uygulamasını doğrudan dener. */
+    suspend fun open(raw: String): Boolean {
+        val tg = target(raw) ?: return false
+        if (state.value != St.READY) { say("Televizyon bağlı değil"); return false }
+        val ok = when (tg) {
+            is Target.Video -> ask("ssap://system.launcher/launch", JSONObject().put("id", "youtube.leanback.v4").put("contentId", tg.id)) != null
+            else -> ask("ssap://system.launcher/open", JSONObject().put("target", tg.url)) != null ||
+                ask("ssap://system.launcher/launch", JSONObject().put("id", "com.webos.app.browser").put("target", tg.url)) != null
+        }
+        if (ok) {
+            remember(raw.trim())
+            say(when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Search -> "Arama açıldı"; is Target.Site -> "${tg.host} açıldı" })
+        } else say("Televizyon açamadı")
+        return ok
     }
+
+    private fun remember(s: String) {
+        val l = (listOf(s) + recent.value.filter { it != s }).take(8)
+        recent.value = l
+        p.edit().putString("recent", l.joinToString("\n")).apply()
+    }
+
+    fun forgetRecent(s: String) {
+        val l = recent.value.filter { it != s }
+        recent.value = l
+        p.edit().putString("recent", l.joinToString("\n")).apply()
+    }
+
+    fun openLink(raw: String) = scope.launch { open(raw) }
+
+    // ---------------- kanallar ve girişler ----------------
+
+    suspend fun channels(): List<Channel> {
+        val r = ask("ssap://tv/getChannelList") ?: return emptyList()
+        val a = r.optJSONArray("channelList") ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONObject(it) }
+            .filter { !it.optBoolean("skipped") && !it.optBoolean("Invisible") }
+            .map { Channel(it.optString("channelId"), it.optString("channelNumber"), it.optString("channelName")) }
+    }
+
+    fun openChannel(c: Channel) = fire("ssap://tv/openChannel", JSONObject().put("channelId", c.id))
+
+    fun openChannelNumber(n: String) {
+        // önce listeden id bul, bulamazsan rakamları tuş olarak gönder
+        scope.launch {
+            val c = channels().firstOrNull { it.number == n || it.number.trimStart('0') == n.trimStart('0') }
+            if (c != null) openChannel(c) else n.forEach { button(it.toString()); delay(120) }
+        }
+    }
+
+    suspend fun inputs(): List<Input> {
+        val r = ask("ssap://tv/getExternalInputList") ?: return emptyList()
+        val a = r.optJSONArray("devices") ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONObject(it) }
+            .map { Input(it.optString("id"), it.optString("label").ifBlank { it.optString("id") }, it.optBoolean("connected")) }
+    }
+
+    fun switchInput(i: Input) = fire("ssap://tv/switchInput", JSONObject().put("inputId", i.id))
+    fun setVolume(v: Int) = fire("ssap://audio/setVolume", JSONObject().put("volume", v.coerceIn(0, 100)))
 
     // ---------------- açma (Wake-on-LAN) ----------------
 
