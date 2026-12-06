@@ -140,7 +140,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.navigationBarsPadding
+import com.dvlvnt.kumanda.Idle
+import com.dvlvnt.kumanda.Kiosk
 import com.dvlvnt.kumanda.net.AppItem
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import com.dvlvnt.kumanda.net.Channel
 import com.dvlvnt.kumanda.net.Input
 import com.dvlvnt.kumanda.net.St
@@ -877,45 +881,201 @@ private fun TypeSheet() {
 
 @Composable
 private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        containerColor = K.Panel,
-        title = { Text(Tv.name, style = T.h) },
-        text = {
-            Column {
-                Text("Adres: ${Tv.ip ?: "-"}", style = T.body)
+    val ctx = LocalContext.current
+    val act = ctx as? android.app.Activity
+    val kiosk by Kiosk.on.collectAsState()
+    var keep by remember { mutableIntStateOf(Idle.keep(ctx)) }
+    var st by remember { mutableIntStateOf(Tv.start) }
+    var tick by remember { mutableIntStateOf(0) }
+    val owner = remember(tick) { Kiosk.owner(ctx) }
+    val isHome = remember(tick, kiosk) { Kiosk.isHome(ctx) }
+    var confirmForget by remember { mutableStateOf(false) }
+    var showAdb by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f).clip(RoundedCornerShape(28.dp)).background(K.Panel),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Ayarlar", style = T.title.copy(fontSize = 24.sp), modifier = Modifier.weight(1f))
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Kapat", tint = K.Ink) }
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 8.dp)) {
+
+                Section("Ekran açık kalsın")
+                Text("Dokunulmazsa kumanda kararır, sadece soluk bir saat kalır. Dokununca geri gelir. Süre dolunca ekran normal kapanır.", style = T.small)
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    if (Tv.canWake) "Kapalıyken açabilmek için televizyonda Ayarlar → Genel → Cihazlar → “Mobil ile TV'yi aç” (Wi-Fi ile açma) açık olmalı."
-                    else "Bir kez bağlandıktan sonra televizyonu telefondan açabilirsin.",
-                    style = T.small,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text("Telefonun ses tuşları da televizyonun sesini değiştirir.", style = T.small)
-                Spacer(Modifier.height(18.dp))
-                Text("Açılışta gösterilecek ekran", style = T.bodyB)
-                Spacer(Modifier.height(6.dp))
-                var st by remember { mutableIntStateOf(Tv.start) }
+                Chips(listOf(0 to "Kapalı", 5 to "5 dk", 10 to "10 dk", 30 to "30 dk", 60 to "1 saat", -1 to "Sürekli"), keep) { keep = it; Idle.setKeep(ctx, it) }
+
+                Section("Açılışta gösterilecek ekran")
                 listOf("Dokunmatik", "Tuşlar · Yön tuşları", "Tuşlar · Rakamlar ve kanal", "Uygulamalar").forEachIndexed { i, l ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { st = i; Tv.start = i }.padding(vertical = 8.dp, horizontal = 4.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { st = i; Tv.start = i },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = st == i, onClick = { st = i; Tv.start = i }, colors = RadioButtonDefaults.colors(selectedColor = K.Orange))
-                        Spacer(Modifier.width(6.dp))
                         Text(l, style = T.body)
                     }
                 }
+
+                Section("Kilitli mod")
+                Text(
+                    "Bu telefon sadece kumanda olur: ana ekrana, diğer uygulamalara ve bildirimlere geçilemez. Telefonun geri tuşu televizyonun geri tuşu olur. Çıkmak için buraya şifreyle girip kapatırsın.",
+                    style = T.small,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (kiosk) K.Orange.copy(alpha = 0.12f) else K.Key)
+                        .clickable { act?.let { if (kiosk) Kiosk.disable(it) else Kiosk.enable(it) } }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Lock, null, tint = if (kiosk) K.Orange else K.Soft)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (kiosk) "Kilitli mod açık" else "Kilitli modu aç", style = T.bodyB)
+                        Text(if (owner) "Tam kiosk: çıkış yolu yok" else "Ekran sabitleme ile", style = T.small)
+                    }
+                    Switch(
+                        checked = kiosk, onCheckedChange = { v -> act?.let { if (v) Kiosk.enable(it) else Kiosk.disable(it) } },
+                        colors = SwitchDefaults.colors(checkedTrackColor = K.Orange),
+                    )
+                }
+                if (kiosk && !owner) {
+                    Spacer(Modifier.height(10.dp))
+                    Step(isHome, "Kumanda'yı ana ekran yap", "Ana ekran tuşuna basınca da Kumanda açılır, telefon açılınca da.") {
+                        runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Step(false, "Sabitlemeyi şifreye bağla", "Telefon ayarlarında “Sabitlemeyi kaldırmadan önce PIN iste” açık olsun. Yoksa geri ve son uygulamalar tuşları birlikte basılı tutulunca çıkılabilir.") {
+                        runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (owner) "Tam kiosk etkin. Telefonu normale döndürmek için" else "Tam kiosk nasıl yapılır?",
+                    style = T.bodyB.copy(color = K.Soft),
+                    modifier = Modifier.clickable { showAdb = !showAdb }.padding(vertical = 6.dp),
+                )
+                if (showAdb) {
+                    if (owner) {
+                        Text("Aşağıdaki tuş kilitli modu kapatır ve Kumanda'nın cihaz sahipliğini bırakır. Telefon sıfırlanmaz.", style = T.small)
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(onClick = { act?.let { Kiosk.releaseOwner(it) }; tick++ }) { Text("Cihaz sahipliğini bırak", style = T.bodyB.copy(color = K.Red)) }
+                    } else {
+                        Text(
+                            "1. Telefonda hiçbir hesap olmamalı (Google, Samsung). En kolayı telefonu sıfırlayıp kurulumda hesap eklememek.\n" +
+                                "2. Geliştirici seçeneklerinden USB hata ayıklamayı aç, telefonu bilgisayara bağla.\n" +
+                                "3. Bilgisayarda şu komutu çalıştır:",
+                            style = T.small,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "adb shell dpm set-device-owner com.dvlvnt.kumanda/.Admin",
+                            style = T.small.copy(color = K.Ink, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(K.Key).padding(10.dp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text("Sonra kilitli modu kapatıp açman yeterli. Kumanda bunu kendisi algılar.", style = T.small)
+                    }
+                }
+
+                Section("Güvenlik")
+                MenuItem("Ayarlar şifresini değiştir", onChangePin)
+
+                Section("Televizyon")
+                Text("${Tv.name}  ·  ${Tv.ip ?: "-"}", style = T.body)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Kapalı televizyonu açabilmek için televizyonda Ayarlar → Genel → Cihazlar → “Mobil ile TV'yi aç” açık olmalı. Telefonun ses tuşları televizyonun sesini değiştirir.",
+                    style = T.small,
+                )
+                Spacer(Modifier.height(6.dp))
+                MenuItem("Başka televizyona bağlan", danger = true) { confirmForget = true }
+                Spacer(Modifier.height(20.dp))
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Tamam", style = T.bodyB.copy(color = K.Ink)) } },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onChangePin) { Text("Şifre", style = T.bodyB.copy(color = K.Soft)) }
-                TextButton(onClick = { onClose(); Tv.forget() }) { Text("Başka TV", style = T.bodyB.copy(color = K.Red)) }
+        }
+    }
+    if (confirmForget) {
+        AlertDialog(
+            onDismissRequest = { confirmForget = false }, containerColor = K.Panel,
+            title = { Text("Bu televizyon unutulsun mu?", style = T.h) },
+            text = { Text("Yeni televizyonu arama ekranı açılır. Bu televizyona yeniden bağlanırsan ekranda bir kez onay istenir.", style = T.body) },
+            confirmButton = { TextButton(onClick = { confirmForget = false; onClose(); Tv.forget() }) { Text("Unut", style = T.bodyB.copy(color = K.Red)) } },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Vazgeç", style = T.bodyB.copy(color = K.Ink)) } },
+        )
+    }
+}
+
+@Composable
+private fun Section(t: String) {
+    Spacer(Modifier.height(20.dp))
+    Text(t, style = T.h)
+    Spacer(Modifier.height(4.dp))
+}
+
+@Composable
+private fun Chips(opts: List<Pair<Int, String>>, sel: Int, onSel: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        opts.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (v, l) ->
+                    val on = v == sel
+                    Box(
+                        Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (on) K.Dark else K.Key).clickable { onSel(v) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(l, style = T.bodyB.copy(color = if (on) Color.White else K.Ink, fontSize = 14.sp)) }
+                }
             }
-        },
+        }
+    }
+}
+
+@Composable
+private fun Step(done: Boolean, title: String, sub: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.Key).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(24.dp).clip(CircleShape).background(if (done) K.Green else K.KeyEdge), contentAlignment = Alignment.Center) {
+            if (done) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = T.bodyB.copy(fontSize = 14.sp))
+            Text(sub, style = T.small)
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(t: String, danger: Boolean = false, onClick: () -> Unit) {
+    Text(
+        t, style = T.bodyB.copy(color = if (danger) K.Red else K.Ink),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(K.Key).clickable(onClick = onClick).padding(14.dp),
     )
+}
+
+/** Bekleme ekranı: siyah zemin, soluk saat; AMOLED ekranda neredeyse pil harcamaz. */
+@Composable
+fun Standby() {
+    val ch by Tv.channel.collectAsState()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(5_000); now = System.currentTimeMillis() } }
+    val fmt = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale("tr")) }
+    // ekran yanmasın diye konum birkaç dakikada bir değişir
+    val slot = ((now / 180_000L) % 5).toInt()
+    val bias = listOf(-0.4f to -0.5f, 0.3f to -0.2f, -0.2f to 0.2f, 0.4f to 0.45f, 0f to -0.05f)[slot]
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(
+            Modifier.align(androidx.compose.ui.BiasAlignment(bias.first, bias.second)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(fmt.format(java.util.Date(now)), style = T.title.copy(color = Color(0xFF4A4A4A), fontSize = 64.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+            ch?.let { Text("Kanal ${it.number}  ${it.name}", style = T.small.copy(color = Color(0xFF3A3A3A))) }
+        }
+    }
 }
 
 /**

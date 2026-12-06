@@ -22,6 +22,16 @@ import com.dvlvnt.kumanda.ui.Connect
 import com.dvlvnt.kumanda.ui.K
 import com.dvlvnt.kumanda.ui.KTheme
 import com.dvlvnt.kumanda.ui.Remote
+import com.dvlvnt.kumanda.ui.Standby
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.activity.OnBackPressedCallback
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -33,25 +43,73 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(K.Body.toArgb(), K.Body.toArgb()),
             navigationBarStyle = SystemBarStyle.light(K.Body.toArgb(), K.Body.toArgb()),
         )
+        Kiosk.init(this)
+        // kilitli modda telefonun geri tuşu televizyonun geri tuşu olur
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (Kiosk.on.value) { Tv.button("BACK"); return }
+                isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true
+            }
+        })
         setContent {
             KTheme {
                 val st by Tv.state.collectAsState()
+                val dim by Idle.dim.collectAsState()
                 // bir kez eşleşmişse hep kumanda ekranı; değilse arama ekranı
                 val remote = st == St.READY || (Tv.paired && st != St.PROMPT)
-                AnimatedContent(remote, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "m") { r ->
-                    if (r) Remote() else Connect()
+                Box(Modifier.fillMaxSize()) {
+                    AnimatedContent(remote, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "m") { r ->
+                        if (r) Remote() else Connect()
+                    }
+                    AnimatedVisibility(dim, enter = fadeIn(tween(900)), exit = fadeOut(tween(150))) { Standby() }
                 }
             }
         }
+        // ekranı açık tutma ve karartma
+        lifecycleScope.launch {
+            while (true) {
+                delay(1000)
+                val keep = Idle.keep(this@MainActivity)
+                val idle = System.currentTimeMillis() - Idle.last.value
+                val awake = keep != 0 && (keep < 0 || idle < keep * 60_000L)
+                val dim = awake && idle > Idle.DIM_AFTER
+                if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val want = if (dim) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                if (window.attributes.screenBrightness != want) {
+                    window.attributes = window.attributes.also { it.screenBrightness = want }
+                }
+                if (Idle.dim.value != dim) Idle.dim.value = dim
+            }
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
+            val wasDim = Idle.dim.value
+            Idle.touch()
+            if (wasDim) {
+                window.attributes = window.attributes.also { it.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+                return true // bekleme ekranından uyandıran dokunuş bir tuşa basmasın
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStart() {
         super.onStart()
         Tv.ensure()
+        Idle.touch()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Kiosk.enter(this)
     }
 
     /** Telefonun ses tuşları televizyonun sesini açıp kısar. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        Idle.touch()
         if (Tv.state.value == St.READY) when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> { Tv.volUp(); return true }
             KeyEvent.KEYCODE_VOLUME_DOWN -> { Tv.volDown(); return true }
