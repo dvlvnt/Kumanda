@@ -51,7 +51,8 @@ object Kiosk {
         a.packageManager.setComponentEnabledSetting(ComponentName(a, HOME), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
         if (owner(a)) ownerSetup(a, true)
         lastAsk = 0
-        enter(a)
+        if (!owner(a) && !isHome(a)) openSettings(a, Intent(android.provider.Settings.ACTION_HOME_SETTINGS))
+        else enter(a)
     }
 
     fun disable(a: Activity) {
@@ -60,6 +61,13 @@ object Kiosk {
         if (owner(a)) ownerSetup(a, false)
         runCatching { a.stopLockTask() }
         a.packageManager.setComponentEnabledSetting(ComponentName(a, HOME), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+    }
+
+    /** Telefon ayarlarına geçmek için sabitlemeyi geçici kaldırır; geri dönünce yeniden sabitlenir. */
+    fun openSettings(a: Activity, i: Intent) {
+        if (pinned(a) && !owner(a)) runCatching { a.stopLockTask() }
+        lastAsk = 0
+        runCatching { a.startActivity(i) }
     }
 
     /** Ekrana sabitler; kullanıcı Android'in sorusuna hayır derse sürekli sormaz. */

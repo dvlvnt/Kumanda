@@ -944,11 +944,11 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 if (kiosk && !owner) {
                     Spacer(Modifier.height(10.dp))
                     Step(isHome, "Kumanda'yı ana ekran yap", "Ana ekran tuşuna basınca da Kumanda açılır, telefon açılınca da.") {
-                        runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
+                        act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Step(false, "Sabitlemeyi şifreye bağla", "Telefon ayarlarında “Sabitlemeyi kaldırmadan önce PIN iste” açık olsun. Yoksa geri ve son uygulamalar tuşları birlikte basılı tutulunca çıkılabilir.") {
-                        runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+                        act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
