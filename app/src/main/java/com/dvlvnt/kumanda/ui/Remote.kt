@@ -260,14 +260,26 @@ private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
             }
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).clickable(onClick = onMenu)) {
-            Text(Tv.name, style = T.h, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            val c = ch
+            if (state == St.READY && c != null) {
+                // şu anki kanal öne çıkar: numara turuncu kutuda, adı büyük
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        c.number, style = T.h.copy(color = Color.White, fontSize = 17.sp),
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(K.Orange).padding(horizontal = 8.dp, vertical = 1.dp),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(c.name.ifBlank { "Kanal ${c.number}" }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else Text(Tv.name, style = T.h, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 when (state) {
                     St.READY -> listOfNotNull(
-                        ch?.let { "Kanal ${it.number}" + if (it.name.isNotBlank()) " · ${it.name}" else "" },
+                        if (c != null) Tv.name else null,
                         if (vol >= 0) (if (muted) "Ses kapalı" else "Ses $vol") else null,
-                    ).joinToString("   ").ifBlank { "Bağlı" }
+                    ).joinToString("  ·  ").ifBlank { "Bağlı" }
                     St.FAIL -> "Bağlı değil"
                     else -> "Bağlanıyor…"
                 },
@@ -522,7 +534,8 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
                 }
                 Column(Modifier.weight(1.05f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelRocker(Modifier.weight(1f).fillMaxWidth(), typed.ifEmpty { ch?.number ?: "" }, typed.isNotEmpty())
-                    IconKey(Icons.Rounded.FormatListNumbered, "Kanal listesi", Modifier.fillMaxWidth().height(54.dp), label = "Liste", onClick = onChannels)
+                    IconKey(Icons.Rounded.FormatListNumbered, "Kanal listesi", Modifier.fillMaxWidth().height(50.dp), label = "Liste", onClick = onChannels)
+                    IconKey(Icons.Rounded.Info, "Bilgi", Modifier.fillMaxWidth().height(50.dp), label = "Bilgi") { Tv.button("INFO") }
                 }
             }
         }

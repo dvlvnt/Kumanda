@@ -333,6 +333,11 @@ object Tv {
         }
         loadApps()
         channels()
+        refreshChannel()
+        val my = gen
+        scope.launch {
+            while (my == gen && state.value == St.READY) { delay(15_000); refreshChannel() }
+        }
     }
 
     suspend fun loadApps() {
@@ -378,8 +383,8 @@ object Tv {
     fun pause() = fire("ssap://media.controls/pause")
     fun rewind() = fire("ssap://media.controls/rewind")
     fun forward() = fire("ssap://media.controls/fastForward")
-    fun chUp() = fire("ssap://tv/channelUp")
-    fun chDown() = fire("ssap://tv/channelDown")
+    fun chUp() { fire("ssap://tv/channelUp"); recheck() }
+    fun chDown() { fire("ssap://tv/channelDown"); recheck() }
     fun launch(id: String) = fire("ssap://system.launcher/launch", JSONObject().put("id", id))
     fun type(text: String) = fire("ssap://com.webos.service.ime/insertText", JSONObject().put("text", text).put("replace", 0))
     fun erase(n: Int) = fire("ssap://com.webos.service.ime/deleteCharacters", JSONObject().put("count", n))
@@ -458,13 +463,28 @@ object Tv {
         return channelList.value
     }
 
-    fun openChannel(c: Channel) = fire("ssap://tv/openChannel", JSONObject().put("channelId", c.id))
+    /** Şu anki kanalı televizyondan sorar (bazı modeller değişince haber vermiyor). */
+    suspend fun refreshChannel() {
+        val r = ask("ssap://tv/getCurrentChannel") ?: return
+        val id = r.optString("channelId")
+        if (id.isNotBlank()) channel.value = Channel(id, r.optString("channelNumber"), r.optString("channelName"))
+    }
+
+    private fun recheck() = scope.launch { delay(1200); refreshChannel(); delay(2500); refreshChannel() }
+
+    fun openChannel(c: Channel) {
+        fire("ssap://tv/openChannel", JSONObject().put("channelId", c.id))
+        channel.value = c // hemen göster, sonra televizyondan doğrula
+        recheck()
+    }
 
     fun openChannelNumber(n: String) {
-        // önce listeden id bul, bulamazsan rakamları tuş olarak gönder
+        // önce listeden id bul (tam eşleşme öncelikli), bulamazsan rakamları tuş olarak gönder
         scope.launch {
-            val c = channels().firstOrNull { it.number == n || it.number.trimStart('0') == n.trimStart('0') }
-            if (c != null) openChannel(c) else n.forEach { button(it.toString()); delay(120) }
+            val l = channels()
+            val c = l.firstOrNull { it.number == n } ?: l.firstOrNull { it.number.trimStart('0') == n.trimStart('0') }
+            if (c != null) openChannel(c)
+            else { n.forEach { button(it.toString()); delay(120) }; delay(1500); refreshChannel(); delay(2000); refreshChannel() }
         }
     }
 
