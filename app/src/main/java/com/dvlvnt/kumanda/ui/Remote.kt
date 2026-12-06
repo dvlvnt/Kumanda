@@ -905,6 +905,9 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
     val isHome = remember(tick, kiosk) { Kiosk.isHome(ctx) }
     var confirmForget by remember { mutableStateOf(false) }
     var showAdb by remember { mutableStateOf(false) }
+    val prefs = remember { ctx.getSharedPreferences("tv", android.content.Context.MODE_PRIVATE) }
+    var stepLock by remember { mutableStateOf(prefs.getBoolean("step_lock", false)) }
+    var stepPin by remember { mutableStateOf(prefs.getBoolean("step_pin", false)) }
     LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -964,14 +967,22 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                         act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
                     }
                     Spacer(Modifier.height(8.dp))
+                    val km = remember(tick) { ctx.getSystemService(android.app.KeyguardManager::class.java) }
+                    val secure = remember(tick) { km.isDeviceSecure }
                     Step(
-                        false, "Saat ekranı çıkmasın",
+                        stepLock && !secure, "Saat ekranı çıkmasın",
                         "Telefon ayarlarında Kilit ekranı → Ekran kilidi türü: Yok, ve Always On Display: Kapalı yap. Böylece ekran açılınca saat yerine doğrudan kumanda gelir.",
+                        onMark = { stepLock = !stepLock; prefs.edit().putBoolean("step_lock", stepLock).apply() },
+                        warn = if (secure) "Telefonda hâlâ şifre, desen ya da PIN var" else null,
                     ) {
                         act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Step(false, "Sabitlemeyi şifreye bağla", "Telefon ayarlarında “Sabitlemeyi kaldırmadan önce PIN iste” açık olsun. Yoksa geri ve son uygulamalar tuşları birlikte basılı tutulunca çıkılabilir.") {
+                    Step(
+                        stepPin, "Sabitlemeyi şifreye bağla",
+                        "Telefon ayarlarında “Sabitlemeyi kaldırmadan önce PIN iste” açık olsun. Not: bu, telefonda ekran kilidi olmasını gerektirir; ekran kilidi “Yok” ise ikisinden birini seçmen gerekir. İkisini birden istiyorsan tam kiosk kullan.",
+                        onMark = { stepPin = !stepPin; prefs.edit().putBoolean("step_pin", stepPin).apply() },
+                    ) {
                         act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
                     }
                 }
@@ -1089,19 +1100,32 @@ private fun Chips(opts: List<Pair<Int, String>>, sel: Int, onSel: (Int) -> Unit)
     }
 }
 
+/**
+ * Kurulum adımı. Uygulamanın kendisinin denetleyebildiği adımlar kendiliğinden yeşil olur;
+ * denetleyemediklerini sen soldaki daireye dokunarak "yaptım" diye işaretlersin.
+ */
 @Composable
-private fun Step(done: Boolean, title: String, sub: String, onClick: () -> Unit) {
+private fun Step(done: Boolean, title: String, sub: String, onMark: (() -> Unit)? = null, warn: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.Key).clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(24.dp).clip(CircleShape).background(if (done) K.Green else K.KeyEdge), contentAlignment = Alignment.Center) {
-            if (done) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).then(if (onMark != null) Modifier.clickable(onClick = onMark) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(26.dp).clip(CircleShape).background(if (done) K.Green else Color.Transparent)
+                    .border(2.dp, if (done) K.Green else K.KeyEdge, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { if (done) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(17.dp)) }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = T.bodyB.copy(fontSize = 14.sp))
             Text(sub, style = T.small)
+            if (warn != null) Text(warn, style = T.small.copy(color = K.Red))
+            else if (onMark != null && !done) Text("Yaptıktan sonra soldaki daireye dokun", style = T.small.copy(color = K.Orange))
         }
     }
 }
