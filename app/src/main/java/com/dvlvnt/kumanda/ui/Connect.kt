@@ -1,5 +1,6 @@
 package com.dvlvnt.kumanda.ui
 
+import com.dvlvnt.kumanda.L
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -85,26 +86,26 @@ fun Connect() {
 
         when (state) {
             St.PROMPT -> {
-                Text("Televizyona bak", style = T.title)
+                Text(L("Televizyona bak", "Look at the TV", "Spójrz na telewizor"), style = T.title)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Ekranda bir bağlantı isteği çıktı. Normal kumandanla “Kabul et”i seç. Bu bir kereye mahsus, sonra hep hatırlar.",
+                    L("Ekranda bir bağlantı isteği çıktı. Normal kumandanla “Kabul et”i seç. Bu bir kereye mahsus, sonra hep hatırlar.", "A connection request appeared on the TV. Choose “Accept” with your normal remote. This is only needed once.", "Na ekranie pojawiła się prośba o połączenie. Wybierz „Akceptuj” zwykłym pilotem. Trzeba to zrobić tylko raz."),
                     style = T.body.copy(color = K.Soft),
                 )
                 return@Column
             }
             St.CONNECTING -> {
-                Text("Bağlanıyor", style = T.title)
+                Text(L("Bağlanıyor", "Connecting", "Łączenie"), style = T.title)
                 Spacer(Modifier.height(8.dp))
-                Text("${Tv.name} ile konuşuyorum…", style = T.body.copy(color = K.Soft))
+                Text(L("${Tv.name} ile konuşuyorum…", "Talking to ${Tv.name}…", "Łączę się z ${Tv.name}…"), style = T.body.copy(color = K.Soft))
                 return@Column
             }
             else -> {}
         }
 
-        Text("Televizyonunu bul", style = T.title)
+        Text(L("Televizyonunu bul", "Find your TV", "Znajdź telewizor"), style = T.title)
         Spacer(Modifier.height(8.dp))
-        Text("Telefon ve televizyon aynı Wi-Fi'de olmalı, televizyon açık olmalı.", style = T.body.copy(color = K.Soft))
+        Text(L("Telefon ve televizyon aynı Wi-Fi'de olmalı, televizyon açık olmalı.", "The phone and TV must be on the same Wi-Fi, and the TV must be on.", "Telefon i telewizor muszą być w tej samej sieci Wi-Fi, a telewizor musi być włączony."), style = T.body.copy(color = K.Soft))
         if (err != null && state == St.FAIL) {
             Spacer(Modifier.height(14.dp))
             Text(err!!, style = T.bodyB.copy(color = K.Red))
@@ -112,12 +113,12 @@ fun Connect() {
         Spacer(Modifier.height(20.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (scanning) "Aranıyor…" else if (found.isEmpty()) "Bulunamadı" else "Bulunanlar", style = T.h)
+            Text(if (scanning) L("Aranıyor…", "Searching…", "Wyszukiwanie…") else if (found.isEmpty()) L("Bulunamadı", "Not found", "Nie znaleziono") else L("Bulunanlar", "Found", "Znalezione"), style = T.h)
             Spacer(Modifier.weight(1f))
             if (!scanning) TextButton(onClick = { round++ }) {
                 Icon(Icons.Rounded.Refresh, null, tint = K.Ink)
                 Spacer(Modifier.width(6.dp))
-                Text("Yeniden ara", style = T.bodyB)
+                Text(L("Yeniden ara", "Search again", "Szukaj ponownie"), style = T.bodyB)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -140,14 +141,14 @@ fun Connect() {
         Spacer(Modifier.height(20.dp))
         if (!showManual) {
             Text(
-                "Listede yok mu? Adresi elle yaz",
+                L("Listede yok mu? Adresi elle yaz", "Not in the list? Enter the address", "Nie ma na liście? Wpisz adres"),
                 style = T.bodyB.copy(color = K.Soft),
                 modifier = Modifier.clickable { showManual = true }.padding(vertical = 8.dp),
             )
         } else {
-            Text("Elle bağlan", style = T.h)
+            Text(L("Elle bağlan", "Connect manually", "Połącz ręcznie"), style = T.h)
             Spacer(Modifier.height(4.dp))
-            Text("Televizyonda: Ayarlar → Ağ → Wi-Fi bağlantısı → Gelişmiş ayarlar. Orada IP adresi yazar (örneğin 192.168.1.34).", style = T.small)
+            Text(L("Televizyonda: Ayarlar → Ağ → Wi-Fi bağlantısı → Gelişmiş ayarlar. Orada IP adresi yazar (örneğin 192.168.1.34).", "On the TV: Settings → Network → Wi-Fi connection → Advanced settings. The IP address is shown there (e.g. 192.168.1.34).", "Na telewizorze: Ustawienia → Sieć → Połączenie Wi-Fi → Ustawienia zaawansowane. Tam jest adres IP (np. 192.168.1.34)."), style = T.small)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -161,7 +162,7 @@ fun Connect() {
                 Spacer(Modifier.width(10.dp))
                 val ok = Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(manual)
                 KeyCap(Modifier.size(56.dp), tone = if (ok) Tone.ORANGE else Tone.LIGHT, onClick = { if (ok) Tv.connect(Found(manual, "LG televizyon")) }) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Bağlan", tint = if (ok) Color.White else K.KeyEdge)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, L("Bağlan", "Connect", "Połącz"), tint = if (ok) Color.White else K.KeyEdge)
                 }
             }
         }

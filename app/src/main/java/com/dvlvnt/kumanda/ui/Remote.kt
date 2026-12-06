@@ -1,5 +1,6 @@
 package com.dvlvnt.kumanda.ui
 
+import com.dvlvnt.kumanda.L
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -144,6 +145,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.dvlvnt.kumanda.Idle
+import com.dvlvnt.kumanda.Lang
 import com.dvlvnt.kumanda.Kiosk
 import com.dvlvnt.kumanda.net.AppItem
 import androidx.compose.material3.Switch
@@ -176,7 +178,7 @@ fun Remote() {
     Box(Modifier.fillMaxSize().background(K.Body)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
             Header(state, onMenu = { sheet = if (Tv.hasPin) Sheet.PIN else Sheet.NEWPIN }) {
-                if (ready) Tv.powerOff() else scope.launch { if (Tv.canWake) { Tv.say("Açılıyor…"); Tv.wake(ctx) } else Tv.connect() }
+                if (ready) Tv.powerOff() else scope.launch { if (Tv.canWake) { Tv.say(L("Açılıyor…", "Turning on…", "Włączanie…")); Tv.wake(ctx) } else Tv.connect() }
             }
 
             if (!ready) Banner(state)
@@ -274,7 +276,7 @@ private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
                         maxLines = 1,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(c.name.ifBlank { "Kanal ${c.number}" }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(c.name.ifBlank { L("Kanal ${c.number}", "Channel ${c.number}", "Kanał ${c.number}") }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else Text(Tv.name, style = T.h, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -282,10 +284,10 @@ private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
                     when (state) {
                         St.READY -> listOfNotNull(
                             if (c != null) Tv.name else null,
-                            if (vol >= 0) (if (muted) "Ses kapalı" else "Ses $vol") else null,
-                        ).joinToString("  ·  ").ifBlank { "Bağlı" }
-                        St.FAIL -> "Bağlı değil"
-                        else -> "Bağlanıyor…"
+                            if (vol >= 0) (if (muted) L("Ses kapalı", "Muted", "Wyciszony") else L("Ses $vol", "Volume $vol", "Głośność $vol")) else null,
+                        ).joinToString("  ·  ").ifBlank { L("Bağlı", "Connected", "Połączono") }
+                        St.FAIL -> L("Bağlı değil", "Not connected", "Brak połączenia")
+                        else -> L("Bağlanıyor…", "Connecting…", "Łączenie…")
                     },
                     style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
@@ -293,9 +295,9 @@ private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
                 PhoneBattery()
             }
         }
-        IconKey(Icons.Rounded.MoreHoriz, "Ayarlar", Modifier.size(46.dp), shape = CircleShape, onClick = onMenu)
+        IconKey(Icons.Rounded.MoreHoriz, L("Ayarlar", "Settings", "Ustawienia"), Modifier.size(46.dp), shape = CircleShape, onClick = onMenu)
         Spacer(Modifier.width(10.dp))
-        IconKey(Icons.Rounded.PowerSettingsNew, "Güç", Modifier.size(46.dp), tone = Tone.ORANGE, shape = CircleShape, onClick = onPower)
+        IconKey(Icons.Rounded.PowerSettingsNew, L("Güç", "Power", "Zasilanie"), Modifier.size(46.dp), tone = Tone.ORANGE, shape = CircleShape, onClick = onPower)
     }
 }
 
@@ -306,17 +308,17 @@ private fun Banner(state: St) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (state == St.FAIL) (if (Tv.canWake) "Televizyon kapalı olabilir. Açmak için turuncu tuşa bas." else "Televizyona ulaşılamadı.")
-            else "Bağlanıyor…",
+            if (state == St.FAIL) (if (Tv.canWake) L("Televizyon kapalı olabilir. Açmak için turuncu tuşa bas.", "The TV may be off. Press the orange button to turn it on.", "Telewizor może być wyłączony. Naciśnij pomarańczowy przycisk, aby go włączyć.") else L("Televizyona ulaşılamadı.", "Can't reach the TV.", "Nie można połączyć się z telewizorem."))
+            else L("Bağlanıyor…", "Connecting…", "Łączenie…"),
             style = T.small.copy(color = K.Ink), modifier = Modifier.weight(1f).padding(vertical = 10.dp),
         )
-        if (state == St.FAIL) TextButton(onClick = { Tv.connect() }) { Text("Yeniden dene", style = T.bodyB.copy(color = K.Orange)) }
+        if (state == St.FAIL) TextButton(onClick = { Tv.connect() }) { Text(L("Yeniden dene", "Try again", "Spróbuj ponownie"), style = T.bodyB.copy(color = K.Orange)) }
     }
 }
 
 @Composable
 private fun Tabs(sel: Int, onSel: (Int) -> Unit) {
-    val items = listOf(Icons.Rounded.TouchApp to "Dokunmatik", Icons.Rounded.SmartDisplay to "Tuşlar", Icons.Rounded.Apps to "Uygulamalar")
+    val items = listOf(Icons.Rounded.TouchApp to L("Dokunmatik", "Touchpad", "Touchpad"), Icons.Rounded.SmartDisplay to L("Tuşlar", "Buttons", "Przyciski"), Icons.Rounded.Apps to L("Uygulamalar", "Apps", "Aplikacje"))
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(K.KeyEdge.copy(alpha = 0.45f)).padding(4.dp)) {
         items.forEachIndexed { i, (ic, label) ->
             val on = i == sel
@@ -342,9 +344,9 @@ private fun Tabs(sel: Int, onSel: (Int) -> Unit) {
 private fun Dock(muted: Boolean, vol: Int, onType: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WideKey(Icons.AutoMirrored.Rounded.ArrowBack, "Geri", Modifier.weight(1f).fillMaxHeight()) { Tv.button("BACK") }
-            WideKey(Icons.Rounded.Home, "Ana ekran", Modifier.weight(1f).fillMaxHeight()) { Tv.button("HOME") }
-            WideKey(Icons.Rounded.Keyboard, "Yaz", Modifier.weight(1f).fillMaxHeight(), onClick = onType)
+            WideKey(Icons.AutoMirrored.Rounded.ArrowBack, L("Geri", "Back", "Wstecz"), Modifier.weight(1f).fillMaxHeight()) { Tv.button("BACK") }
+            WideKey(Icons.Rounded.Home, L("Ana ekran", "Home", "Ekran główny"), Modifier.weight(1f).fillMaxHeight()) { Tv.button("HOME") }
+            WideKey(Icons.Rounded.Keyboard, L("Yaz", "Type", "Pisz"), Modifier.weight(1f).fillMaxHeight(), onClick = onType)
         }
         VolumePill(Modifier.fillMaxWidth().height(68.dp), muted, vol)
     }
@@ -366,12 +368,12 @@ private fun WideKey(icon: ImageVector, label: String, modifier: Modifier, onClic
 @Composable
 private fun VolumePill(modifier: Modifier, muted: Boolean, vol: Int) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = "Sesi kıs", onClick = { Tv.volDown() }) {
-            Icon(Icons.Rounded.Remove, "Sesi kıs", tint = Color.White, modifier = Modifier.size(34.dp))
+        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = L("Sesi kıs", "Volume down", "Ciszej"), onClick = { Tv.volDown() }) {
+            Icon(Icons.Rounded.Remove, L("Sesi kıs", "Volume down", "Ciszej"), tint = Color.White, modifier = Modifier.size(34.dp))
         }
         KeyCap(
             Modifier.weight(1.15f).fillMaxHeight(), tone = if (muted) Tone.ORANGE else Tone.DARK,
-            shape = RoundedCornerShape(20.dp), desc = "Sessiz", onClick = { Tv.mute() },
+            shape = RoundedCornerShape(20.dp), desc = L("Sessiz", "Mute", "Wycisz"), onClick = { Tv.mute() },
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -379,7 +381,7 @@ private fun VolumePill(modifier: Modifier, muted: Boolean, vol: Int) {
                     tint = Color.White, modifier = Modifier.size(26.dp),
                 )
                 Spacer(Modifier.height(4.dp))
-                if (muted) Text("Sessiz", style = T.key.copy(color = Color.White))
+                if (muted) Text(L("Sessiz", "Mute", "Wycisz"), style = T.key.copy(color = Color.White))
                 else Canvas(Modifier.width(54.dp).height(5.dp)) {
                     drawRoundRect(Color.White.copy(alpha = 0.2f), cornerRadius = CornerRadius(3.dp.toPx()))
                     if (vol >= 0) drawRoundRect(
@@ -390,8 +392,8 @@ private fun VolumePill(modifier: Modifier, muted: Boolean, vol: Int) {
                 if (!muted && vol >= 0) Text("$vol", style = T.key.copy(color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp))
             }
         }
-        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = "Sesi aç", onClick = { Tv.volUp() }) {
-            Icon(Icons.Rounded.Add, "Sesi aç", tint = Color.White, modifier = Modifier.size(34.dp))
+        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = L("Sesi aç", "Volume up", "Głośniej"), onClick = { Tv.volUp() }) {
+            Icon(Icons.Rounded.Add, L("Sesi aç", "Volume up", "Głośniej"), tint = Color.White, modifier = Modifier.size(34.dp))
         }
     }
 }
@@ -464,7 +466,7 @@ private fun TouchTab() {
             }
             LaunchedEffect(clickAt) { if (clickAt != null) { delay(220); clickAt = null } }
             Text(
-                "Kaydır: imleci gezdir\nDokun: tıkla   ·   İki parmak: sayfayı kaydır",
+                L("Kaydır: imleci gezdir\nDokun: tıkla   ·   İki parmak: sayfayı kaydır", "Swipe: move the pointer\nTap: click   ·   Two fingers: scroll", "Przesuń: ruch kursora\nDotknij: kliknij   ·   Dwa palce: przewijanie"),
                 style = T.small.copy(color = Color.White.copy(alpha = 0.35f)), textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
             )
@@ -477,10 +479,10 @@ private fun TouchTab() {
 @Composable
 private fun MediaRow() {
     Row(Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconKey(Icons.Rounded.FastRewind, "Geri sar", Modifier.weight(1f).fillMaxHeight()) { Tv.rewind() }
-        IconKey(Icons.Rounded.PlayArrow, "Oynat", Modifier.weight(1f).fillMaxHeight()) { Tv.play() }
-        IconKey(Icons.Rounded.Pause, "Duraklat", Modifier.weight(1f).fillMaxHeight()) { Tv.pause() }
-        IconKey(Icons.Rounded.FastForward, "İleri sar", Modifier.weight(1f).fillMaxHeight()) { Tv.forward() }
+        IconKey(Icons.Rounded.FastRewind, L("Geri sar", "Rewind", "Przewiń do tyłu"), Modifier.weight(1f).fillMaxHeight()) { Tv.rewind() }
+        IconKey(Icons.Rounded.PlayArrow, L("Oynat", "Play", "Odtwórz"), Modifier.weight(1f).fillMaxHeight()) { Tv.play() }
+        IconKey(Icons.Rounded.Pause, L("Duraklat", "Pause", "Pauza"), Modifier.weight(1f).fillMaxHeight()) { Tv.pause() }
+        IconKey(Icons.Rounded.FastForward, L("İleri sar", "Fast forward", "Przewiń do przodu"), Modifier.weight(1f).fillMaxHeight()) { Tv.forward() }
     }
 }
 
@@ -500,7 +502,7 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
     // sayfa kaymaz: her şey eldeki yüksekliğe sığacak şekilde ölçülür
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(K.KeyEdge.copy(alpha = 0.35f)).padding(3.dp)) {
-            listOf("Yön tuşları", "Rakamlar ve kanal").forEachIndexed { i, l ->
+            listOf(L("Yön tuşları", "Arrows", "Strzałki"), L("Rakamlar ve kanal", "Numbers & channel", "Cyfry i kanał")).forEachIndexed { i, l ->
                 val on = mode == i
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(if (on) K.Key else Color.Transparent).clickable { mode = i },
@@ -514,10 +516,10 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) { DPad() }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconKey(Icons.Rounded.Settings, "Ayarlar", Modifier.weight(1f).fillMaxHeight(), label = "Ayarlar") { Tv.button("MENU") }
-                IconKey(Icons.Rounded.Info, "Bilgi", Modifier.weight(1f).fillMaxHeight(), label = "Bilgi") { Tv.button("INFO") }
-                IconKey(Icons.Rounded.FormatListNumbered, "Kanal listesi", Modifier.weight(1f).fillMaxHeight(), label = "Kanallar", onClick = onChannels)
-                IconKey(Icons.Rounded.Input, "Giriş", Modifier.weight(1f).fillMaxHeight(), label = "Giriş", onClick = onInputs)
+                IconKey(Icons.Rounded.Settings, L("Ayarlar", "Settings", "Ustawienia"), Modifier.weight(1f).fillMaxHeight(), label = L("Ayarlar", "Settings", "Ustawienia")) { Tv.button("MENU") }
+                IconKey(Icons.Rounded.Info, L("Bilgi", "Info", "Info"), Modifier.weight(1f).fillMaxHeight(), label = L("Bilgi", "Info", "Info")) { Tv.button("INFO") }
+                IconKey(Icons.Rounded.FormatListNumbered, L("Kanal listesi", "Channel list", "Lista kanałów"), Modifier.weight(1f).fillMaxHeight(), label = L("Kanallar", "Channels", "Kanały"), onClick = onChannels)
+                IconKey(Icons.Rounded.Input, L("Giriş", "Input", "Źródło"), Modifier.weight(1f).fillMaxHeight(), label = L("Giriş", "Input", "Źródło"), onClick = onInputs)
             }
         } else {
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -527,10 +529,10 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
                             row.forEach { k ->
                                 val m = Modifier.weight(1f).fillMaxHeight()
                                 when (k) {
-                                    "sil" -> IconKey(Icons.Rounded.Backspace, "Sil", m) { typed = typed.dropLast(1) }
-                                    "git" -> KeyCap(m, tone = if (typed.isNotEmpty()) Tone.ORANGE else Tone.LIGHT, desc = "Kanala git", onClick = {
+                                    "sil" -> IconKey(Icons.Rounded.Backspace, L("Sil", "Delete", "Usuń"), m) { typed = typed.dropLast(1) }
+                                    "git" -> KeyCap(m, tone = if (typed.isNotEmpty()) Tone.ORANGE else Tone.LIGHT, desc = L("Kanala git", "Go to channel", "Przejdź do kanału"), onClick = {
                                         if (typed.isNotEmpty()) { Tv.openChannelNumber(typed); typed = "" } else Tv.button("ENTER")
-                                    }) { Text("Git", style = T.h.copy(color = if (typed.isNotEmpty()) Color.White else K.Ink)) }
+                                    }) { Text(L("Git", "Go", "Idź"), style = T.h.copy(color = if (typed.isNotEmpty()) Color.White else K.Ink)) }
                                     else -> KeyCap(m, desc = k, onClick = { if (typed.length < 4) typed += k }) {
                                         Text(k, style = T.title.copy(fontSize = 28.sp))
                                     }
@@ -541,8 +543,8 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
                 }
                 Column(Modifier.weight(1.05f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelRocker(Modifier.weight(1f).fillMaxWidth(), typed.ifEmpty { ch?.number ?: "" }, typed.isNotEmpty())
-                    IconKey(Icons.Rounded.FormatListNumbered, "Kanal listesi", Modifier.fillMaxWidth().height(50.dp), label = "Liste", onClick = onChannels)
-                    IconKey(Icons.Rounded.Info, "Bilgi", Modifier.fillMaxWidth().height(50.dp), label = "Bilgi") { Tv.button("INFO") }
+                    IconKey(Icons.Rounded.FormatListNumbered, L("Kanal listesi", "Channel list", "Lista kanałów"), Modifier.fillMaxWidth().height(50.dp), label = L("Liste", "List", "Lista"), onClick = onChannels)
+                    IconKey(Icons.Rounded.Info, L("Bilgi", "Info", "Info"), Modifier.fillMaxWidth().height(50.dp), label = L("Bilgi", "Info", "Info")) { Tv.button("INFO") }
                 }
             }
         }
@@ -554,10 +556,10 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
 private fun ChannelRocker(modifier: Modifier, shown: String, typing: Boolean) {
     Column(modifier.clip(RoundedCornerShape(22.dp)).background(K.Dark)) {
         Box(Modifier.weight(1f).fillMaxWidth().clickable { Tv.chUp() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.KeyboardArrowUp, "Kanal yukarı", tint = Color.White, modifier = Modifier.size(36.dp))
+            Icon(Icons.Rounded.KeyboardArrowUp, L("Kanal yukarı", "Channel up", "Kanał w górę"), tint = Color.White, modifier = Modifier.size(36.dp))
         }
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("KANAL", style = T.key.copy(color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp, letterSpacing = 1.sp))
+            Text(L("KANAL", "CHANNEL", "KANAŁ"), style = T.key.copy(color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp, letterSpacing = 1.sp))
             Text(
                 shown.ifEmpty { "–" },
                 style = T.title.copy(color = if (typing) K.Orange else Color.White, fontSize = 24.sp),
@@ -565,7 +567,7 @@ private fun ChannelRocker(modifier: Modifier, shown: String, typing: Boolean) {
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth().clickable { Tv.chDown() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.KeyboardArrowDown, "Kanal aşağı", tint = Color.White, modifier = Modifier.size(36.dp))
+            Icon(Icons.Rounded.KeyboardArrowDown, L("Kanal aşağı", "Channel down", "Kanał w dół"), tint = Color.White, modifier = Modifier.size(36.dp))
         }
     }
 }
@@ -576,11 +578,11 @@ private fun DPad() {
         val d = minOf(maxWidth * 0.9f, maxHeight, 300.dp)
         Box(Modifier.size(d).clip(CircleShape).background(K.KeyEdge.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
             val k = d * 0.26f
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowUp, "Yukarı", Modifier.size(k), shape = CircleShape) { Tv.button("UP") } }
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { IconKey(Icons.Rounded.KeyboardArrowDown, "Aşağı", Modifier.size(k), shape = CircleShape) { Tv.button("DOWN") } }
-            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowLeft, "Sol", Modifier.size(k), shape = CircleShape) { Tv.button("LEFT") } }
-            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowRight, "Sağ", Modifier.size(k), shape = CircleShape) { Tv.button("RIGHT") } }
-            KeyCap(Modifier.size(d * 0.34f), tone = Tone.ORANGE, shape = CircleShape, desc = "Tamam", onClick = { Tv.button("ENTER") }) {
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowUp, L("Yukarı", "Up", "Góra"), Modifier.size(k), shape = CircleShape) { Tv.button("UP") } }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { IconKey(Icons.Rounded.KeyboardArrowDown, L("Aşağı", "Down", "Dół"), Modifier.size(k), shape = CircleShape) { Tv.button("DOWN") } }
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowLeft, L("Sol", "Left", "Lewo"), Modifier.size(k), shape = CircleShape) { Tv.button("LEFT") } }
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowRight, L("Sağ", "Right", "Prawo"), Modifier.size(k), shape = CircleShape) { Tv.button("RIGHT") } }
+            KeyCap(Modifier.size(d * 0.34f), tone = Tone.ORANGE, shape = CircleShape, desc = L("Tamam", "OK", "OK"), onClick = { Tv.button("ENTER") }) {
                 Text("OK", style = T.h.copy(color = Color.White, fontSize = 20.sp))
             }
         }
@@ -597,16 +599,16 @@ private fun ChannelSheet(onClose: () -> Unit) {
     var q by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Kanallar", style = T.h, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Kapat", tint = K.Ink) }
+            Text(L("Kanallar", "Channels", "Kanały"), style = T.h, modifier = Modifier.weight(1f))
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, L("Kapat", "Close", "Zamknij"), tint = K.Ink) }
         }
         Spacer(Modifier.height(10.dp))
-        Field(q, { q = it }, "Kanal adı ya da numarası", Icons.Rounded.Search)
+        Field(q, { q = it }, L("Kanal adı ya da numarası", "Channel name or number", "Nazwa lub numer kanału"), Icons.Rounded.Search)
         Spacer(Modifier.height(10.dp))
         val l = list
         when {
-            l == null -> Text("Yükleniyor…", style = T.small, modifier = Modifier.padding(vertical = 24.dp))
-            l.isEmpty() -> Text("Kanal listesi alınamadı. Televizyonda yayın açık değilse (örneğin bir uygulama açıksa) liste boş gelebilir.", style = T.small, modifier = Modifier.padding(vertical = 24.dp))
+            l == null -> Text(L("Yükleniyor…", "Loading…", "Ładowanie…"), style = T.small, modifier = Modifier.padding(vertical = 24.dp))
+            l.isEmpty() -> Text(L("Kanal listesi alınamadı. Televizyonda yayın açık değilse (örneğin bir uygulama açıksa) liste boş gelebilir.", "Couldn't get the channel list. If live TV isn't on (for example an app is open), the list may be empty.", "Nie udało się pobrać listy kanałów. Jeśli telewizja nie jest włączona (np. otwarta jest aplikacja), lista może być pusta."), style = T.small, modifier = Modifier.padding(vertical = 24.dp))
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(l.filter { q.isBlank() || it.name.contains(q, true) || it.number.startsWith(q) }, key = { it.id }) { c ->
                     val on = c.id == cur?.id
@@ -628,10 +630,10 @@ private fun ChannelSheet(onClose: () -> Unit) {
 private fun InputSheet(onClose: () -> Unit) {
     val list by produceState<List<Input>?>(null) { value = Tv.inputs() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-        Text("Giriş kaynağı", style = T.h)
+        Text(L("Giriş kaynağı", "Input source", "Źródło sygnału"), style = T.h)
         Spacer(Modifier.height(10.dp))
         val l = list
-        if (l == null) Text("Yükleniyor…", style = T.small)
+        if (l == null) Text(L("Yükleniyor…", "Loading…", "Ładowanie…"), style = T.small)
         else l.forEach { i ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { Tv.switchInput(i); onClose() }.padding(12.dp),
@@ -640,7 +642,7 @@ private fun InputSheet(onClose: () -> Unit) {
                 Dot(if (i.connected) K.Green else K.KeyEdge)
                 Spacer(Modifier.width(12.dp))
                 Text(i.label, style = T.bodyB, modifier = Modifier.weight(1f))
-                if (!i.connected) Text("bağlı değil", style = T.small)
+                if (!i.connected) Text(L("bağlı değil", "not connected", "niepodłączone"), style = T.small)
             }
         }
     }
@@ -702,13 +704,13 @@ private fun AppsTab() {
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(K.Panel)
                     .border(2.dp, edge, RoundedCornerShape(22.dp)).padding(16.dp),
             ) {
-                Text("Televizyonda aç", style = T.h)
+                Text(L("Televizyonda aç", "Open on TV", "Otwórz na telewizorze"), style = T.h)
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        Field(q, { q = it; if (phase != 1) phase = 0 }, "Link yapıştır ya da ara", Icons.Rounded.Language, onGo = { go(q) }) {
-                            if (q.isEmpty()) IconButton(onClick = { clip(ctx)?.let { q = it } }) { Icon(Icons.Rounded.ContentPaste, "Yapıştır", tint = K.Soft) }
-                            else IconButton(onClick = { q = ""; phase = 0 }) { Icon(Icons.Rounded.Close, "Temizle", tint = K.Soft) }
+                        Field(q, { q = it; if (phase != 1) phase = 0 }, L("Link yapıştır ya da ara", "Paste a link or search", "Wklej link lub szukaj"), Icons.Rounded.Language, onGo = { go(q) }) {
+                            if (q.isEmpty()) IconButton(onClick = { clip(ctx)?.let { q = it } }) { Icon(Icons.Rounded.ContentPaste, L("Yapıştır", "Paste", "Wklej"), tint = K.Soft) }
+                            else IconButton(onClick = { q = ""; phase = 0 }) { Icon(Icons.Rounded.Close, L("Temizle", "Clear", "Wyczyść"), tint = K.Soft) }
                         }
                     }
                     Spacer(Modifier.width(10.dp))
@@ -716,14 +718,14 @@ private fun AppsTab() {
                     KeyCap(
                         Modifier.size(56.dp),
                         tone = when { phase == 2 -> Tone.GREEN; phase == 3 -> Tone.RED; can -> Tone.ORANGE; else -> Tone.LIGHT },
-                        desc = "Aç", onClick = { go(q) },
+                        desc = L("Aç", "Open", "Otwórz"), onClick = { go(q) },
                     ) {
                         AnimatedContent(phase, transitionSpec = { (scaleIn() + fadeIn()) togetherWith fadeOut() }, label = "btn") { ph ->
                             when (ph) {
                                 1 -> CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 3.dp)
-                                2 -> Icon(Icons.Rounded.Check, "Açıldı", tint = Color.White, modifier = Modifier.size(30.dp))
-                                3 -> Icon(Icons.Rounded.Close, "Olmadı", tint = Color.White, modifier = Modifier.size(28.dp))
-                                else -> Text("Aç", style = T.bodyB.copy(color = if (can) Color.White else K.KeyEdge))
+                                2 -> Icon(Icons.Rounded.Check, L("Açıldı", "Opened", "Otwarto"), tint = Color.White, modifier = Modifier.size(30.dp))
+                                3 -> Icon(Icons.Rounded.Close, L("Olmadı", "Failed", "Nie udało się"), tint = Color.White, modifier = Modifier.size(28.dp))
+                                else -> Text(L("Aç", "Open", "Otwórz"), style = T.bodyB.copy(color = if (can) Color.White else K.KeyEdge))
                             }
                         }
                     }
@@ -732,7 +734,7 @@ private fun AppsTab() {
                 val tg = Tv.target(q)
                 if (phase == 1) {
                     Spacer(Modifier.height(12.dp))
-                    Text("Televizyona gönderiliyor…", style = T.bodyB.copy(color = K.Orange))
+                    Text(L("Televizyona gönderiliyor…", "Sending to the TV…", "Wysyłanie do telewizora…"), style = T.bodyB.copy(color = K.Orange))
                     Spacer(Modifier.height(8.dp))
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = K.Orange, trackColor = K.KeyEdge.copy(alpha = 0.5f))
                 } else if (phase == 2 || phase == 3) {
@@ -744,12 +746,12 @@ private fun AppsTab() {
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
-                                if (phase == 2) when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Netflix -> "Netflix'te açıldı"; is Target.Search -> "Arama açıldı"; else -> "Televizyonda açıldı" }
-                                else "Açılamadı",
+                                if (phase == 2) when (tg) { is Target.Video -> L("YouTube'da açıldı", "Opened in YouTube", "Otwarto w YouTube"); is Target.Netflix -> L("Netflix'te açıldı", "Opened in Netflix", "Otwarto w Netflix"); is Target.Search -> L("Arama açıldı", "Search opened", "Otwarto wyszukiwanie"); else -> L("Televizyonda açıldı", "Opened on the TV", "Otwarto na telewizorze") }
+                                else L("Açılamadı", "Couldn't open", "Nie udało się otworzyć"),
                                 style = T.bodyB.copy(color = if (phase == 2) K.Green else K.Red),
                             )
                             Text(
-                                if (phase == 2) "Televizyon ekranına bak" else "Televizyon açık ve bağlı mı? Tekrar dene.",
+                                if (phase == 2) L("Televizyon ekranına bak", "Look at the TV screen", "Spójrz na ekran telewizora") else L("Televizyon açık ve bağlı mı? Tekrar dene.", "Is the TV on and connected? Try again.", "Czy telewizor jest włączony i połączony? Spróbuj ponownie."),
                                 style = T.small,
                             )
                         }
@@ -764,10 +766,10 @@ private fun AppsTab() {
                         Spacer(Modifier.width(8.dp))
                         Text(
                             when (tg) {
-                                is Target.Video -> "YouTube uygulamasında açılacak"
-                                is Target.Netflix -> "Netflix uygulamasında açılacak"
-                                is Target.Search -> "Google'da aranacak: “${tg.query}”"
-                                is Target.Site -> "Tarayıcıda açılacak: ${tg.host}"
+                                is Target.Video -> L("YouTube uygulamasında açılacak", "Will open in the YouTube app", "Otworzy się w aplikacji YouTube")
+                                is Target.Netflix -> L("Netflix uygulamasında açılacak", "Will open in the Netflix app", "Otworzy się w aplikacji Netflix")
+                                is Target.Search -> L("Google'da aranacak: “${tg.query}”", "Will search Google for “${tg.query}”", "Wyszuka w Google: „${tg.query}”")
+                                is Target.Site -> L("Tarayıcıda açılacak: ${tg.host}", "Will open in the browser: ${tg.host}", "Otworzy się w przeglądarce: ${tg.host}")
                             },
                             style = T.small.copy(color = K.Ink), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
@@ -784,14 +786,14 @@ private fun AppsTab() {
                         Icon(Icons.Rounded.ContentPaste, null, tint = K.Orange, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Kopyaladığın linki aç", style = T.bodyB)
+                            Text(L("Kopyaladığın linki aç", "Open the link you copied", "Otwórz skopiowany link"), style = T.bodyB)
                             Text(c, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
                 if (recent.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
-                    Text("Son açılanlar", style = T.small)
+                    Text(L("Son açılanlar", "Recently opened", "Ostatnio otwierane"), style = T.small)
                     Spacer(Modifier.height(4.dp))
                     recent.take(5).forEach { r ->
                         val t = Tv.target(r)
@@ -802,18 +804,18 @@ private fun AppsTab() {
                             Icon(Icons.Rounded.History, null, tint = K.Soft, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                when (t) { is Target.Site -> t.host; is Target.Video -> "YouTube videosu"; is Target.Netflix -> "Netflix"; is Target.Search -> t.query; null -> r },
+                                when (t) { is Target.Site -> t.host; is Target.Video -> L("YouTube videosu", "YouTube video", "Film YouTube"); is Target.Netflix -> "Netflix"; is Target.Search -> t.query; null -> r },
                                 style = T.bodyB, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { Tv.forgetRecent(r) }) { Icon(Icons.Rounded.Close, "Listeden kaldır", tint = K.KeyEdge, modifier = Modifier.size(18.dp)) }
+                            IconButton(onClick = { Tv.forgetRecent(r) }) { Icon(Icons.Rounded.Close, L("Listeden kaldır", "Remove from list", "Usuń z listy"), tint = K.KeyEdge, modifier = Modifier.size(18.dp)) }
                         }
                     }
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { Text("Uygulamalar", style = T.h, modifier = Modifier.padding(top = 6.dp)) }
+        item(span = { GridItemSpan(maxLineSpan) }) { Text(L("Uygulamalar", "Apps", "Aplikacje"), style = T.h, modifier = Modifier.padding(top = 6.dp)) }
         if (apps.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("Liste yükleniyor…", style = T.small, modifier = Modifier.padding(vertical = 20.dp).clickable { scope.launch { Tv.loadApps() } })
+            Text(L("Liste yükleniyor…", "Loading list…", "Ładowanie listy…"), style = T.small, modifier = Modifier.padding(vertical = 20.dp).clickable { scope.launch { Tv.loadApps() } })
         }
         items(apps, key = { it.id }) { a -> AppTile(a, a.id == fg) }
     }
@@ -885,12 +887,12 @@ private fun TypeSheet() {
                 Text("N", style = T.h.copy(color = Color.White), modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFE50914)).padding(horizontal = 8.dp))
                 Spacer(Modifier.width(10.dp))
             }
-            Text(if (netflix) "Netflix'te ara" else "Televizyona yaz", style = T.h)
+            Text(if (netflix) L("Netflix'te ara", "Search Netflix", "Szukaj w Netflix") else L("Televizyona yaz", "Type on the TV", "Pisz na telewizorze"), style = T.h)
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            if (netflix) "Netflix kendi ekran klavyesini kullanıyor, oraya harf harf yazmak zor. Aradığını burada yaz, “Netflix'te ara”ya bas; Netflix sonuçlarla açılır."
-            else "Önce televizyonda bir yazı alanı seç (arama kutusu gibi). Burada yazdığın anında oraya gider.",
+            if (netflix) L("Netflix kendi ekran klavyesini kullanıyor, oraya harf harf yazmak zor. Aradığını burada yaz, “Netflix'te ara”ya bas; Netflix sonuçlarla açılır.", "Netflix uses its own on-screen keyboard, typing there letter by letter is slow. Type here and press “Search Netflix”; Netflix opens with the results.", "Netflix ma własną klawiaturę ekranową, pisanie litera po literze jest wolne. Wpisz tutaj i naciśnij „Szukaj w Netflix”; Netflix otworzy się z wynikami.")
+            else L("Önce televizyonda bir yazı alanı seç (arama kutusu gibi). Burada yazdığın anında oraya gider.", "First select a text field on the TV (like a search box). What you type here appears there instantly.", "Najpierw wybierz pole tekstowe na telewizorze (np. wyszukiwarkę). To, co tu wpiszesz, od razu tam się pojawi."),
             style = T.small,
         )
         Spacer(Modifier.height(12.dp))
@@ -913,7 +915,7 @@ private fun TypeSheet() {
             keyboardActions = KeyboardActions(onSearch = { if (netflix) netflixGo() else Tv.enter() }),
             modifier = Modifier.fillMaxWidth().focusRequester(fr).clip(RoundedCornerShape(16.dp)).background(K.Key).padding(16.dp),
             decorationBox = { inner ->
-                Box { if (text.isEmpty()) Text(if (netflix) "Film ya da dizi adı" else "Yazmaya başla", style = T.title.copy(fontSize = 22.sp, color = K.KeyEdge)); inner() }
+                Box { if (text.isEmpty()) Text(if (netflix) L("Film ya da dizi adı", "Movie or series title", "Tytuł filmu lub serialu") else L("Yazmaya başla", "Start typing", "Zacznij pisać"), style = T.title.copy(fontSize = 22.sp, color = K.KeyEdge)); inner() }
             },
         )
         if (phase != 0) {
@@ -925,29 +927,29 @@ private fun TypeSheet() {
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    when (phase) { 1 -> "Netflix'e gönderiliyor…"; 2 -> "Netflix'te arandı, televizyona bak"; else -> "Netflix kabul etmedi" },
+                    when (phase) { 1 -> L("Netflix'e gönderiliyor…", "Sending to Netflix…", "Wysyłanie do Netflix…"); 2 -> L("Netflix'te arandı, televizyona bak", "Searched in Netflix, look at the TV", "Wyszukano w Netflix, spójrz na telewizor"); else -> L("Netflix kabul etmedi", "Netflix didn't accept it", "Netflix nie przyjął wyszukiwania") },
                     style = T.bodyB.copy(color = when (phase) { 2 -> K.Green; 3 -> K.Red; else -> K.Orange }),
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.height(54.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconKey(Icons.Rounded.Backspace, "Hepsini sil", Modifier.weight(1f).fillMaxHeight(), label = "Temizle") {
+            IconKey(Icons.Rounded.Backspace, L("Hepsini sil", "Delete all", "Usuń wszystko"), Modifier.weight(1f).fillMaxHeight(), label = L("Temizle", "Clear", "Wyczyść")) {
                 if (text.isNotEmpty() && !netflix) Tv.erase(text.length); text = ""; phase = 0
             }
-            if (netflix) KeyCap(Modifier.weight(1.4f).fillMaxHeight(), tone = Tone.RED, desc = "Netflix'te ara", onClick = { netflixGo() }) {
+            if (netflix) KeyCap(Modifier.weight(1.4f).fillMaxHeight(), tone = Tone.RED, desc = L("Netflix'te ara", "Search Netflix", "Szukaj w Netflix"), onClick = { netflixGo() }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Search, null, tint = Color.White, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Netflix'te ara", style = T.bodyB.copy(color = Color.White))
+                    Text(L("Netflix'te ara", "Search Netflix", "Szukaj w Netflix"), style = T.bodyB.copy(color = Color.White))
                 }
             }
-            else IconKey(Icons.AutoMirrored.Rounded.KeyboardReturn, "Gönder", Modifier.weight(1f).fillMaxHeight(), tone = Tone.ORANGE, label = "Ara / Enter") { Tv.enter() }
+            else IconKey(Icons.AutoMirrored.Rounded.KeyboardReturn, L("Gönder", "Send", "Wyślij"), Modifier.weight(1f).fillMaxHeight(), tone = Tone.ORANGE, label = L("Ara / Enter", "Search / Enter", "Szukaj / Enter")) { Tv.enter() }
         }
         if (!netflix) {
             Spacer(Modifier.height(10.dp))
             Text(
-                "Netflix'te mi arayacaksın? Yaz ve buraya dokun",
+                L("Netflix'te mi arayacaksın? Yaz ve buraya dokun", "Searching Netflix? Type and tap here", "Szukasz w Netflix? Wpisz i dotknij tutaj"),
                 style = T.bodyB.copy(color = Color(0xFFB20710), fontSize = 14.sp),
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { netflixGo() }.padding(vertical = 6.dp),
             )
@@ -981,7 +983,7 @@ fun PhoneBattery(color: Color = K.Soft) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             when { chg -> Icons.Rounded.BatteryChargingFull; low -> Icons.Rounded.BatteryAlert; else -> Icons.Rounded.BatteryStd },
-            "Telefon pili", tint = if (low) K.Red else if (chg) K.Green else color, modifier = Modifier.size(14.dp),
+            L("Telefon pili", "Phone battery", "Bateria telefonu"), tint = if (low) K.Red else if (chg) K.Green else color, modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.width(2.dp))
         Text("%$lv", style = T.small.copy(color = if (low) K.Red else color, fontSize = 12.sp))
@@ -995,9 +997,11 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
     val kiosk by Kiosk.on.collectAsState()
     var keep by remember { mutableIntStateOf(Idle.keep(ctx)) }
     var customKeep by remember { mutableStateOf(false) }
+    var dimOn by remember { mutableStateOf(Idle.dimOn(ctx)) }
     var st by remember { mutableIntStateOf(Tv.start) }
     var tick by remember { mutableIntStateOf(0) }
     val owner = remember(tick) { Kiosk.owner(ctx) }
+    val adminOn = remember(tick) { Idle.adminOn(ctx) }
     val isHome = remember(tick, kiosk) { Kiosk.isHome(ctx) }
     var confirmForget by remember { mutableStateOf(false) }
     var showAdb by remember { mutableStateOf(false) }
@@ -1011,21 +1015,41 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
             Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f).clip(RoundedCornerShape(28.dp)).background(K.Panel),
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Ayarlar", style = T.title.copy(fontSize = 24.sp), modifier = Modifier.weight(1f))
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Kapat", tint = K.Ink) }
+                Text(L("Ayarlar", "Settings", "Ustawienia"), style = T.title.copy(fontSize = 24.sp), modifier = Modifier.weight(1f))
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, L("Kapat", "Close", "Zamknij"), tint = K.Ink) }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 8.dp)) {
 
-                Section("Ekran açık kalsın")
-                Text("Dokunulmazsa kumanda kararır, sadece soluk bir saat kalır. Dokununca geri gelir. Süre dolunca ekran normal kapanır.", style = T.small)
+                Section(L("Ekran açık kalsın", "Keep screen on", "Ekran włączony"))
+                Text(L("Dokunulmadan seçtiğin süre boyunca ekran açık kalır, süre dolunca kapanır.", "Keeps the screen on for the chosen time without touching, then turns it off.", "Ekran pozostaje włączony przez wybrany czas bez dotykania, potem się wyłącza."), style = T.small)
                 Spacer(Modifier.height(8.dp))
                 val presets = listOf(0, 30, 60, 300, 600, 1800, 3600, -1)
-                Chips(presets.map { it to Idle.label(it) } + (-2 to if (keep in presets) "Özel…" else Idle.label(keep)), if (keep in presets) keep else -2) {
+                Chips(presets.map { it to Idle.label(it) } + (-2 to if (keep in presets) L("Özel…", "Custom…", "Własny…") else Idle.label(keep)), if (keep in presets) keep else -2) {
                     if (it == -2) customKeep = true else { keep = it; Idle.setKeep(ctx, it) }
                 }
+                Spacer(Modifier.height(10.dp))
+                ToggleRow(
+                    L("Süre dolunca ekranı hemen kapat", "Turn the screen off right away", "Wyłącz ekran od razu"),
+                    if (adminOn) L("Telefonun kendi kararma ve uyku beklemesi olmadan ekran anında kapanır.", "The screen turns off instantly, without the phone's own dimming and sleep delay.", "Ekran wyłącza się od razu, bez przyciemniania i opóźnienia telefonu.")
+                    else L("Bunun için bir kez izin vermen gerekiyor. Not: izin açıkken Kumanda'yı silmeden önce buradan kapatman gerekir.", "This needs a one-time permission. Note: turn it off here before uninstalling Kumanda.", "Wymaga jednorazowego pozwolenia. Uwaga: wyłącz je tutaj przed odinstalowaniem Kumanda."),
+                    adminOn,
+                ) { v ->
+                    if (v) act?.let { Kiosk.openSettings(it, Idle.adminIntent(ctx)) } else { Idle.dropAdmin(ctx); tick++ }
+                }
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(
+                    L("Kapanmadan önce karart", "Dim before turning off", "Przyciemnij przed wyłączeniem"),
+                    L("Süre bitmeden önce ekran siyaha döner, soluk bir saat kalır. Dokununca kumanda geri gelir.", "Before the time ends the screen goes black with a faint clock. Tap to bring the remote back.", "Przed końcem czasu ekran robi się czarny z bladym zegarem. Dotknij, aby wrócić do pilota."),
+                    dimOn,
+                ) { v -> dimOn = v; Idle.setDim(ctx, v) }
 
-                Section("Açılışta gösterilecek ekran")
-                listOf("Dokunmatik", "Tuşlar · Yön tuşları", "Tuşlar · Rakamlar ve kanal", "Uygulamalar").forEachIndexed { i, l ->
+                Section(L("Dil", "Language", "Język"))
+                Chips(listOf(0 to "Türkçe", 1 to "English", 2 to "Polski"), when (Lang.cur) { "en" -> 1; "pl" -> 2; else -> 0 }) {
+                    Lang.set(ctx, when (it) { 1 -> "en"; 2 -> "pl"; else -> "tr" })
+                }
+
+                Section(L("Açılışta gösterilecek ekran", "Start screen", "Ekran startowy"))
+                listOf(L("Dokunmatik", "Touchpad", "Touchpad"), L("Tuşlar · Yön tuşları", "Buttons · Arrows", "Przyciski · Strzałki"), L("Tuşlar · Rakamlar ve kanal", "Buttons · Numbers & channel", "Przyciski · Cyfry i kanał"), L("Uygulamalar", "Apps", "Aplikacje")).forEachIndexed { i, l ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { st = i; Tv.start = i },
                         verticalAlignment = Alignment.CenterVertically,
@@ -1035,9 +1059,9 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                     }
                 }
 
-                Section("Kilitli mod")
+                Section(L("Kilitli mod", "Locked mode", "Tryb zablokowany"))
                 Text(
-                    "Bu telefon sadece kumanda olur: ana ekrana, diğer uygulamalara ve bildirimlere geçilemez. Telefonun geri tuşu televizyonun geri tuşu olur. Çıkmak için buraya şifreyle girip kapatırsın.",
+                    L("Bu telefon sadece kumanda olur: ana ekrana, diğer uygulamalara ve bildirimlere geçilemez. Telefonun geri tuşu televizyonun geri tuşu olur. Çıkmak için buraya şifreyle girip kapatırsın.", "This phone becomes only a remote: no home screen, other apps or notifications. The phone's back button becomes the TV's back button. To exit, come here with your PIN and turn it off.", "Ten telefon staje się tylko pilotem: bez ekranu głównego, innych aplikacji i powiadomień. Przycisk wstecz telefonu działa jak wstecz telewizora. Aby wyjść, wejdź tu z PIN-em i wyłącz."),
                     style = T.small,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -1049,8 +1073,8 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                     Icon(Icons.Rounded.Lock, null, tint = if (kiosk) K.Orange else K.Soft)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (kiosk) "Kilitli mod açık" else "Kilitli modu aç", style = T.bodyB)
-                        Text(if (owner) "Tam kiosk: çıkış yolu yok" else "Ekran sabitleme ile", style = T.small)
+                        Text(if (kiosk) L("Kilitli mod açık", "Locked mode on", "Tryb zablokowany włączony") else L("Kilitli modu aç", "Turn on locked mode", "Włącz tryb zablokowany"), style = T.bodyB)
+                        Text(if (owner) L("Tam kiosk: çıkış yolu yok", "Full kiosk: no way out", "Pełny kiosk: brak wyjścia") else L("Ekran sabitleme ile", "Using screen pinning", "Przypinanie ekranu"), style = T.small)
                     }
                     Switch(
                         checked = kiosk, onCheckedChange = { v -> act?.let { if (v) Kiosk.enable(it) else Kiosk.disable(it) } },
@@ -1059,24 +1083,24 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 }
                 if (kiosk && !owner) {
                     Spacer(Modifier.height(10.dp))
-                    Step(isHome, "Kumanda'yı ana ekran yap", "Ana ekran tuşuna basınca da Kumanda açılır, telefon açılınca da.") {
+                    Step(isHome, L("Kumanda'yı ana ekran yap", "Make Kumanda the home app", "Ustaw Kumanda jako ekran główny"), L("Ana ekran tuşuna basınca da Kumanda açılır, telefon açılınca da.", "Kumanda opens with the home button and when the phone starts.", "Kumanda otworzy się po naciśnięciu przycisku ekranu głównego i po włączeniu telefonu.")) {
                         act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
                     }
                     Spacer(Modifier.height(8.dp))
                     val km = remember(tick) { ctx.getSystemService(android.app.KeyguardManager::class.java) }
                     val secure = remember(tick) { km.isDeviceSecure }
                     Step(
-                        stepLock && !secure, "Saat ekranı çıkmasın",
-                        "Telefon ayarlarında Kilit ekranı → Ekran kilidi türü: Yok, ve Always On Display: Kapalı yap. Böylece ekran açılınca saat yerine doğrudan kumanda gelir.",
+                        stepLock && !secure, L("Saat ekranı çıkmasın", "No clock screen", "Bez ekranu z zegarem"),
+                        L("Telefon ayarlarında Kilit ekranı → Ekran kilidi türü: Yok, ve Always On Display: Kapalı yap. Böylece ekran açılınca saat yerine doğrudan kumanda gelir.", "In phone settings set Lock screen → Screen lock type: None, and Always On Display: Off. The remote then appears directly instead of the clock.", "W ustawieniach telefonu ustaw Ekran blokady → Typ blokady: Brak oraz Always On Display: Wył. Wtedy zamiast zegara od razu pojawi się pilot."),
                         onMark = { stepLock = !stepLock; prefs.edit().putBoolean("step_lock", stepLock).apply() },
-                        warn = if (secure) "Telefonda hâlâ şifre, desen ya da PIN var" else null,
+                        warn = if (secure) L("Telefonda hâlâ şifre, desen ya da PIN var", "The phone still has a password, pattern or PIN", "Telefon nadal ma hasło, wzór lub PIN") else null,
                     ) {
                         act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Step(
-                        stepPin, "Sabitlemeyi şifreye bağla",
-                        "Telefon ayarlarında “Sabitlemeyi kaldırmadan önce PIN iste” açık olsun. Not: bu, telefonda ekran kilidi olmasını gerektirir; ekran kilidi “Yok” ise ikisinden birini seçmen gerekir. İkisini birden istiyorsan tam kiosk kullan.",
+                        stepPin, L("Sabitlemeyi şifreye bağla", "Require PIN to unpin", "PIN przy odpinaniu"),
+                        L("Telefon ayarlarında “Sabitlemeyi kaldırmadan önce PIN iste” açık olsun. Not: bu, telefonda ekran kilidi olmasını gerektirir; ekran kilidi “Yok” ise ikisinden birini seçmen gerekir. İkisini birden istiyorsan tam kiosk kullan.", "Turn on “Ask for PIN before unpinning” in phone settings. Note: this needs a screen lock; if the screen lock is “None” you must choose one of the two. For both, use full kiosk.", "Włącz „Pytaj o PIN przed odpięciem” w ustawieniach telefonu. Uwaga: wymaga to blokady ekranu; jeśli blokada to „Brak”, musisz wybrać jedno z dwóch. Aby mieć oba, użyj pełnego kiosku."),
                         onMark = { stepPin = !stepPin; prefs.edit().putBoolean("step_pin", stepPin).apply() },
                     ) {
                         act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
@@ -1084,20 +1108,20 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (owner) "Tam kiosk etkin. Telefonu normale döndürmek için" else "Tam kiosk nasıl yapılır?",
+                    if (owner) L("Tam kiosk etkin. Telefonu normale döndürmek için", "Full kiosk is active. To return the phone to normal", "Pełny kiosk jest aktywny. Aby przywrócić telefon") else L("Tam kiosk nasıl yapılır?", "How to set up full kiosk?", "Jak włączyć pełny kiosk?"),
                     style = T.bodyB.copy(color = K.Soft),
                     modifier = Modifier.clickable { showAdb = !showAdb }.padding(vertical = 6.dp),
                 )
                 if (showAdb) {
                     if (owner) {
-                        Text("Aşağıdaki tuş kilitli modu kapatır ve Kumanda'nın cihaz sahipliğini bırakır. Telefon sıfırlanmaz.", style = T.small)
+                        Text(L("Aşağıdaki tuş kilitli modu kapatır ve Kumanda'nın cihaz sahipliğini bırakır. Telefon sıfırlanmaz.", "The button below turns off locked mode and removes Kumanda as device owner. The phone is not reset.", "Przycisk poniżej wyłącza tryb zablokowany i usuwa Kumanda jako właściciela urządzenia. Telefon nie zostanie zresetowany."), style = T.small)
                         Spacer(Modifier.height(6.dp))
-                        TextButton(onClick = { act?.let { Kiosk.releaseOwner(it) }; tick++ }) { Text("Cihaz sahipliğini bırak", style = T.bodyB.copy(color = K.Red)) }
+                        TextButton(onClick = { act?.let { Kiosk.releaseOwner(it) }; tick++ }) { Text(L("Cihaz sahipliğini bırak", "Remove device owner", "Usuń właściciela urządzenia"), style = T.bodyB.copy(color = K.Red)) }
                     } else {
                         Text(
-                            "1. Telefonda hiçbir hesap olmamalı (Google, Samsung). En kolayı telefonu sıfırlayıp kurulumda hesap eklememek.\n" +
-                                "2. Geliştirici seçeneklerinden USB hata ayıklamayı aç, telefonu bilgisayara bağla.\n" +
-                                "3. Bilgisayarda şu komutu çalıştır:",
+                            L("1. Telefonda hiçbir hesap olmamalı (Google, Samsung). En kolayı telefonu sıfırlayıp kurulumda hesap eklememek.\n", "1. The phone must have no accounts (Google, Samsung). Easiest is to reset it and skip adding accounts during setup.\n", "1. Telefon nie może mieć żadnych kont (Google, Samsung). Najprościej zresetować go i nie dodawać kont podczas konfiguracji.\n") +
+                                L("2. Geliştirici seçeneklerinden USB hata ayıklamayı aç, telefonu bilgisayara bağla.\n", "2. Turn on USB debugging in Developer options and connect the phone to a computer.\n", "2. Włącz debugowanie USB w Opcjach programisty i podłącz telefon do komputera.\n") +
+                                L("3. Bilgisayarda şu komutu çalıştır:", "3. Run this command on the computer:", "3. Uruchom na komputerze polecenie:"),
                             style = T.small,
                         )
                         Spacer(Modifier.height(6.dp))
@@ -1107,22 +1131,22 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(K.Key).padding(10.dp),
                         )
                         Spacer(Modifier.height(6.dp))
-                        Text("Sonra kilitli modu kapatıp açman yeterli. Kumanda bunu kendisi algılar.", style = T.small)
+                        Text(L("Sonra kilitli modu kapatıp açman yeterli. Kumanda bunu kendisi algılar.", "Then turn locked mode off and on again. Kumanda detects it automatically.", "Potem wyłącz i włącz tryb zablokowany. Kumanda wykryje to automatycznie."), style = T.small)
                     }
                 }
 
-                Section("Güvenlik")
-                MenuItem("Ayarlar şifresini değiştir", onClick = onChangePin)
+                Section(L("Güvenlik", "Security", "Bezpieczeństwo"))
+                MenuItem(L("Ayarlar şifresini değiştir", "Change settings PIN", "Zmień PIN ustawień"), onClick = onChangePin)
 
-                Section("Televizyon")
+                Section(L("Televizyon", "TV", "Telewizor"))
                 Text("${Tv.name}  ·  ${Tv.ip ?: "-"}", style = T.body)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Kapalı televizyonu açabilmek için televizyonda Ayarlar → Genel → Cihazlar → “Mobil ile TV'yi aç” açık olmalı. Telefonun ses tuşları televizyonun sesini değiştirir.",
+                    L("Kapalı televizyonu açabilmek için televizyonda Ayarlar → Genel → Cihazlar → “Mobil ile TV'yi aç” açık olmalı. Telefonun ses tuşları televizyonun sesini değiştirir.", "To turn the TV on from off, enable Settings → General → Devices → “Turn on via Mobile” on the TV. The phone's volume keys change the TV volume.", "Aby włączać wyłączony telewizor, włącz na nim Ustawienia → Ogólne → Urządzenia → „Włącz przez urządzenie mobilne”. Przyciski głośności telefonu zmieniają głośność telewizora."),
                     style = T.small,
                 )
                 Spacer(Modifier.height(6.dp))
-                MenuItem("Başka televizyona bağlan", danger = true) { confirmForget = true }
+                MenuItem(L("Başka televizyona bağlan", "Connect to another TV", "Połącz z innym telewizorem"), danger = true) { confirmForget = true }
                 Spacer(Modifier.height(20.dp))
             }
         }
@@ -1133,7 +1157,7 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
         val sec = (num.toIntOrNull() ?: 0) * unit
         AlertDialog(
             onDismissRequest = { customKeep = false }, containerColor = K.Panel,
-            title = { Text("Ne kadar açık kalsın?", style = T.h) },
+            title = { Text(L("Ne kadar açık kalsın?", "How long should it stay on?", "Jak długo ma być włączony?"), style = T.h) },
             text = {
                 Column {
                     OutlinedTextField(
@@ -1147,26 +1171,26 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                     Chips(listOf(1 to "saniye", 60 to "dakika", 3600 to "saat"), unit) { unit = it }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        if (sec in 10..86_400) "Dokunulmazsa ${Idle.label(sec)} açık kalır" else "10 saniye ile 24 saat arası bir süre yaz",
+                        if (sec in 10..86_400) L("Dokunulmazsa ${Idle.label(sec)} açık kalır", "Stays on for ${Idle.label(sec)} without touching", "Pozostaje włączony przez ${Idle.label(sec)} bez dotykania") else L("10 saniye ile 24 saat arası bir süre yaz", "Enter a time between 10 seconds and 24 hours", "Wpisz czas od 10 sekund do 24 godzin"),
                         style = T.small.copy(color = if (sec in 10..86_400) K.Soft else K.Red),
                     )
                 }
             },
             confirmButton = {
                 TextButton(enabled = sec in 10..86_400, onClick = { keep = sec; Idle.setKeep(ctx, sec); customKeep = false }) {
-                    Text("Kaydet", style = T.bodyB.copy(color = if (sec in 10..86_400) K.Orange else K.KeyEdge))
+                    Text(L("Kaydet", "Save", "Zapisz"), style = T.bodyB.copy(color = if (sec in 10..86_400) K.Orange else K.KeyEdge))
                 }
             },
-            dismissButton = { TextButton(onClick = { customKeep = false }) { Text("Vazgeç", style = T.bodyB.copy(color = K.Ink)) } },
+            dismissButton = { TextButton(onClick = { customKeep = false }) { Text(L("Vazgeç", "Cancel", "Anuluj"), style = T.bodyB.copy(color = K.Ink)) } },
         )
     }
     if (confirmForget) {
         AlertDialog(
             onDismissRequest = { confirmForget = false }, containerColor = K.Panel,
-            title = { Text("Bu televizyon unutulsun mu?", style = T.h) },
-            text = { Text("Yeni televizyonu arama ekranı açılır. Bu televizyona yeniden bağlanırsan ekranda bir kez onay istenir.", style = T.body) },
-            confirmButton = { TextButton(onClick = { confirmForget = false; onClose(); Tv.forget() }) { Text("Unut", style = T.bodyB.copy(color = K.Red)) } },
-            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Vazgeç", style = T.bodyB.copy(color = K.Ink)) } },
+            title = { Text(L("Bu televizyon unutulsun mu?", "Forget this TV?", "Zapomnieć ten telewizor?"), style = T.h) },
+            text = { Text(L("Yeni televizyonu arama ekranı açılır. Bu televizyona yeniden bağlanırsan ekranda bir kez onay istenir.", "The TV search screen opens. If you reconnect to this TV, it will ask for approval once.", "Otworzy się wyszukiwanie telewizora. Przy ponownym połączeniu z tym telewizorem trzeba będzie raz zatwierdzić."), style = T.body) },
+            confirmButton = { TextButton(onClick = { confirmForget = false; onClose(); Tv.forget() }) { Text(L("Unut", "Forget", "Zapomnij"), style = T.bodyB.copy(color = K.Red)) } },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text(L("Vazgeç", "Cancel", "Anuluj"), style = T.bodyB.copy(color = K.Ink)) } },
         )
     }
 }
@@ -1221,8 +1245,23 @@ private fun Step(done: Boolean, title: String, sub: String, onMark: (() -> Unit)
             Text(title, style = T.bodyB.copy(fontSize = 14.sp))
             Text(sub, style = T.small)
             if (warn != null) Text(warn, style = T.small.copy(color = K.Red))
-            else if (onMark != null && !done) Text("Yaptıktan sonra soldaki daireye dokun", style = T.small.copy(color = K.Orange))
+            else if (onMark != null && !done) Text(L("Yaptıktan sonra soldaki daireye dokun", "When done, tap the circle on the left", "Gdy skończysz, dotknij kółka po lewej"), style = T.small.copy(color = K.Orange))
         }
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.Key).clickable { onChange(!on) }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = T.bodyB.copy(fontSize = 14.sp))
+            Text(sub, style = T.small)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = on, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = K.Orange))
     }
 }
 
@@ -1240,7 +1279,7 @@ fun Standby() {
     val ch by Tv.channel.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(5_000); now = System.currentTimeMillis() } }
-    val fmt = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale("tr")) }
+    val fmt = remember { java.text.SimpleDateFormat("HH:mm", Lang.locale) }
     // ekran yanmasın diye konum birkaç dakikada bir değişir
     val slot = ((now / 180_000L) % 5).toInt()
     val bias = listOf(-0.4f to -0.5f, 0.3f to -0.2f, -0.2f to 0.2f, 0.4f to 0.45f, 0f to -0.05f)[slot]
@@ -1250,7 +1289,7 @@ fun Standby() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(fmt.format(java.util.Date(now)), style = T.title.copy(color = Color(0xFF4A4A4A), fontSize = 64.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
-            ch?.let { Text("Kanal ${it.number}  ${it.name}", style = T.small.copy(color = Color(0xFF3A3A3A))) }
+            ch?.let { Text(L("Kanal ${it.number}  ${it.name}", "Channel ${it.number}  ${it.name}", "Kanał ${it.number}  ${it.name}"), style = T.small.copy(color = Color(0xFF3A3A3A))) }
             Spacer(Modifier.height(4.dp))
             PhoneBattery(Color(0xFF3A3A3A))
         }
@@ -1276,11 +1315,11 @@ private fun PinDialog(newPin: Boolean, onCancel: () -> Unit, onOk: () -> Unit) {
         if (newPin) {
             val f = first
             if (f == null) { first = entered; entered = ""; err = null }
-            else if (f == entered) { Tv.setPin(entered); Tv.say("Şifre kaydedildi"); onOk() }
-            else { first = null; entered = ""; err = "İki şifre aynı değil, baştan yaz"; shake++ }
+            else if (f == entered) { Tv.setPin(entered); Tv.say(L("Şifre kaydedildi", "PIN saved", "PIN zapisany")); onOk() }
+            else { first = null; entered = ""; err = L("İki şifre aynı değil, baştan yaz", "The PINs don't match, start again", "PIN-y się różnią, zacznij od nowa"); shake++ }
         } else {
             if (Tv.checkPin(entered)) onOk()
-            else { entered = ""; wait = Tv.pinWait(); err = if (wait > 0) null else "Şifre yanlış"; shake++ }
+            else { entered = ""; wait = Tv.pinWait(); err = if (wait > 0) null else L("Şifre yanlış", "Wrong PIN", "Błędny PIN"); shake++ }
         }
     }
 
@@ -1295,19 +1334,19 @@ private fun PinDialog(newPin: Boolean, onCancel: () -> Unit, onOk: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text(
                 when {
-                    !newPin -> "Ayarlar şifresi"
-                    first == null -> "4 haneli şifre belirle"
-                    else -> "Şifreyi tekrar yaz"
+                    !newPin -> L("Ayarlar şifresi", "Settings PIN", "PIN ustawień")
+                    first == null -> L("4 haneli şifre belirle", "Set a 4-digit PIN", "Ustaw 4-cyfrowy PIN")
+                    else -> L("Şifreyi tekrar yaz", "Enter the PIN again", "Wpisz PIN ponownie")
                 },
                 style = T.h,
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 when {
-                    wait > 0 -> "Çok fazla yanlış deneme. ${(wait + 999) / 1000} sn bekle."
+                    wait > 0 -> L("Çok fazla yanlış deneme. ${(wait + 999) / 1000} sn bekle.", "Too many wrong tries. Wait ${(wait + 999) / 1000} s.", "Zbyt wiele błędnych prób. Poczekaj ${(wait + 999) / 1000} s.")
                     err != null -> err!!
-                    newPin -> "Ayarlara girerken bu şifre sorulacak"
-                    else -> "Devam etmek için şifreni yaz"
+                    newPin -> L("Ayarlara girerken bu şifre sorulacak", "This PIN will be asked when opening settings", "Ten PIN będzie wymagany przy otwieraniu ustawień")
+                    else -> L("Devam etmek için şifreni yaz", "Enter your PIN to continue", "Wpisz PIN, aby kontynuować")
                 },
                 style = T.small.copy(color = if (err != null || wait > 0) K.Red else K.Soft), textAlign = TextAlign.Center,
             )
@@ -1329,7 +1368,7 @@ private fun PinDialog(newPin: Boolean, onCancel: () -> Unit, onOk: () -> Unit) {
                             val m = Modifier.size(width = 72.dp, height = 56.dp)
                             when (k) {
                                 "" -> Spacer(m)
-                                "sil" -> IconKey(Icons.Rounded.Backspace, "Sil", m) { entered = entered.dropLast(1) }
+                                "sil" -> IconKey(Icons.Rounded.Backspace, L("Sil", "Delete", "Usuń"), m) { entered = entered.dropLast(1) }
                                 else -> KeyCap(m, desc = k, onClick = {
                                     if (wait == 0L && entered.length < 4) { entered += k; err = null }
                                 }) { Text(k, style = T.title.copy(fontSize = 24.sp)) }
@@ -1339,7 +1378,7 @@ private fun PinDialog(newPin: Boolean, onCancel: () -> Unit, onOk: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            TextButton(onClick = onCancel) { Text("Vazgeç", style = T.bodyB.copy(color = K.Soft)) }
+            TextButton(onClick = onCancel) { Text(L("Vazgeç", "Cancel", "Anuluj"), style = T.bodyB.copy(color = K.Soft)) }
         }
     }
 }

@@ -122,16 +122,39 @@ object Idle {
     }
     fun setKeep(c: Context, sec: Int) { prefs(c).edit().putInt("keepS", sec).apply(); touch() }
 
+    /** Kararma (bekleme ekranı) açık mı; varsayılan kapalı. */
+    fun dimOn(c: Context) = prefs(c).getBoolean("dim", false)
+    fun setDim(c: Context, v: Boolean) { prefs(c).edit().putBoolean("dim", v).apply(); touch() }
+
+    /** Ekranı anında kapatmak için cihaz yöneticisi izni (kilitli mod ve tam kiosktan bağımsız). */
+    fun adminOn(c: Context): Boolean =
+        c.getSystemService(DevicePolicyManager::class.java).isAdminActive(ComponentName(c, Admin::class.java))
+
+    fun adminIntent(c: Context): Intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+        .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(c, Admin::class.java))
+        .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, L("Süre dolunca ekranı hemen kapatabilmek için.", "To turn the screen off right away when the time is up.", "Aby od razu wyłączać ekran po upływie czasu."))
+
+    fun dropAdmin(c: Context) = runCatching {
+        if (!Kiosk.owner(c)) c.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(ComponentName(c, Admin::class.java))
+    }
+
+    /** Ekranı kapatır; izin yoksa false döner. */
+    fun screenOff(c: Context): Boolean = runCatching {
+        if (!adminOn(c)) return false
+        c.getSystemService(DevicePolicyManager::class.java).lockNow()
+        true
+    }.getOrDefault(false)
+
     /** Kısa sürelerde kararma, sürenin yarısında başlar. */
     fun dimAfter(sec: Int): Long = if (sec < 0) DIM_AFTER else minOf(DIM_AFTER, sec * 500L)
 
     fun label(sec: Int): String = when {
-        sec == 0 -> "Kapalı"
-        sec < 0 -> "Sürekli"
-        sec < 60 -> "$sec sn"
-        sec % 3600 == 0 -> "${sec / 3600} saat"
-        sec >= 3600 -> "${sec / 3600} sa ${(sec % 3600) / 60} dk"
-        sec % 60 == 0 -> "${sec / 60} dk"
-        else -> "${sec / 60} dk ${sec % 60} sn"
+        sec == 0 -> L("Kapalı", "Off", "Wył.")
+        sec < 0 -> L("Sürekli", "Always", "Zawsze")
+        sec < 60 -> L("$sec sn", "$sec s", "$sec s")
+        sec % 3600 == 0 -> L("${sec / 3600} saat", "${sec / 3600} h", "${sec / 3600} godz.")
+        sec >= 3600 -> L("${sec / 3600} sa ${(sec % 3600) / 60} dk", "${sec / 3600} h ${(sec % 3600) / 60} min", "${sec / 3600} godz. ${(sec % 3600) / 60} min")
+        sec % 60 == 0 -> L("${sec / 60} dk", "${sec / 60} min", "${sec / 60} min")
+        else -> L("${sec / 60} dk ${sec % 60} sn", "${sec / 60} min ${sec % 60} s", "${sec / 60} min ${sec % 60} s")
     }
 }

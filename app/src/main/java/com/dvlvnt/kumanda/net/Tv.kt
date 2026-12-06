@@ -1,5 +1,6 @@
 package com.dvlvnt.kumanda.net
 
+import com.dvlvnt.kumanda.L
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
@@ -88,7 +89,7 @@ object Tv {
     )
 
     val ip: String? get() = p.getString("ip", null)
-    val name: String get() = p.getString("name", "Televizyon")!!
+    val name: String get() = p.getString("name", L("Televizyon", "TV", "Telewizor"))!!
     val paired: Boolean get() = p.getString("key", null) != null
 
     // ---------------- ayar şifresi ----------------
@@ -220,7 +221,7 @@ object Tv {
         pointer?.cancel(); pointer = null
         pending.values.forEach { it.complete(null) }; pending.clear()
         state.value = St.FAIL
-        error.value = msg ?: "Televizyona ulaşılamadı. Açık mı, aynı Wi-Fi'de mi?"
+        error.value = msg ?: L("Televizyona ulaşılamadı. Açık mı, aynı Wi-Fi'de mi?", "Can't reach the TV. Is it on and on the same Wi-Fi?", "Brak połączenia z telewizorem. Czy jest włączony i w tej samej sieci Wi-Fi?")
         if (wasReady) {
             retry?.cancel()
             retry = scope.launch {
@@ -274,8 +275,8 @@ object Tv {
                     val e = m.optString("error")
                     if (e.contains("blacklisted", true) && p.getBoolean("signed", true)) { register(signed = false); return }
                     if (e.contains("cancel", true) || e.contains("reject", true) || e.contains("denied", true)) {
-                        error.value = "Televizyonda bağlantı reddedildi. Yeniden dene ve “Kabul et” de."
-                    } else error.value = "Televizyon bağlantıyı kabul etmedi ($e)"
+                        error.value = L("Televizyonda bağlantı reddedildi. Yeniden dene ve “Kabul et” de.", "The connection was rejected on the TV. Try again and choose “Accept”.", "Połączenie zostało odrzucone na telewizorze. Spróbuj ponownie i wybierz „Akceptuj”.")
+                    } else error.value = L("Televizyon bağlantıyı kabul etmedi ($e)", "The TV didn't accept the connection ($e)", "Telewizor nie przyjął połączenia ($e)")
                     p.edit().remove("key").apply()
                     state.value = St.FAIL
                 }
@@ -420,7 +421,7 @@ object Tv {
     /** Televizyonda açar; tarayıcı isteği reddederse tarayıcı uygulamasını doğrudan dener. */
     suspend fun open(raw: String, quiet: Boolean = false): Boolean {
         val tg = target(raw) ?: return false
-        if (state.value != St.READY) { say("Televizyon bağlı değil"); return false }
+        if (state.value != St.READY) { say(L("Televizyon bağlı değil", "TV not connected", "Telewizor nie jest połączony")); return false }
         fun good(r: JSONObject?) = r != null && r.optBoolean("returnValue", true)
         val ok = when (tg) {
             is Target.Video -> good(ask("ssap://system.launcher/launch", JSONObject().put("id", "youtube.leanback.v4").put("contentId", tg.id)))
@@ -430,8 +431,8 @@ object Tv {
         }
         if (ok) remember(raw.trim())
         if (!quiet) {
-            if (ok) say(when (tg) { is Target.Video -> "YouTube'da açıldı"; is Target.Netflix -> "Netflix'te açıldı"; is Target.Search -> "Arama açıldı"; is Target.Site -> "${tg.host} açıldı" })
-            else say("Televizyon açamadı")
+            if (ok) say(when (tg) { is Target.Video -> L("YouTube'da açıldı", "Opened in YouTube", "Otwarto w YouTube"); is Target.Netflix -> L("Netflix'te açıldı", "Opened in Netflix", "Otwarto w Netflix"); is Target.Search -> L("Arama açıldı", "Search opened", "Otwarto wyszukiwanie"); is Target.Site -> L("${tg.host} açıldı", "${tg.host} opened", "Otwarto ${tg.host}") })
+            else say(L("Televizyon açamadı", "The TV couldn't open it", "Telewizor nie mógł tego otworzyć"))
         }
         return ok
     }

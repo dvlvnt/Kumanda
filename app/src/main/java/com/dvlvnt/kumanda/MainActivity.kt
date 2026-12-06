@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Tv.init(this)
+        Lang.init(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(K.Body.toArgb(), K.Body.toArgb()),
             navigationBarStyle = SystemBarStyle.light(K.Body.toArgb(), K.Body.toArgb()),
@@ -67,12 +68,16 @@ class MainActivity : ComponentActivity() {
         }
         // ekranı açık tutma ve karartma
         lifecycleScope.launch {
+            var wasAwake = true
             while (true) {
-                delay(1000)
+                delay(500)
                 val keep = Idle.keep(this@MainActivity)
                 val idle = System.currentTimeMillis() - Idle.last.value
                 val awake = keep != 0 && (keep < 0 || idle < keep * 1000L)
-                val dim = awake && idle > Idle.dimAfter(keep)
+                val dim = awake && Idle.dimOn(this@MainActivity) && idle > Idle.dimAfter(keep)
+                // süre doldu: izin varsa ekranı beklemeden kapat
+                if (wasAwake && !awake && keep > 0 && isResumedNow()) Idle.screenOff(this@MainActivity)
+                wasAwake = awake
                 if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val want = if (dim) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -83,6 +88,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun isResumedNow() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -127,21 +134,22 @@ class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Tv.init(this)
+        Lang.init(this)
         val text = intent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         val url = Regex("https?://\\S+").find(text)?.value ?: text.trim()
         if (url.isBlank() || Tv.ip == null) {
-            Toast.makeText(this, if (Tv.ip == null) "Önce Kumanda'da televizyonu bağla" else "Link bulunamadı", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (Tv.ip == null) L("Önce Kumanda'da televizyonu bağla", "Connect the TV in Kumanda first", "Najpierw połącz telewizor w Kumanda") else L("Link bulunamadı", "No link found", "Nie znaleziono linku"), Toast.LENGTH_SHORT).show()
             finish(); return
         }
         val app = applicationContext
         val owner = this
-        Toast.makeText(app, "Televizyonda açılıyor…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(app, L("Televizyonda açılıyor…", "Opening on the TV…", "Otwieranie na telewizorze…"), Toast.LENGTH_SHORT).show()
         kotlinx.coroutines.MainScope().launch {
             if (Tv.state.value != St.READY) Tv.connect()
             var waited = 0
             while (Tv.state.value != St.READY && waited < 8000) { delay(200); waited += 200 }
             if (Tv.state.value == St.READY) Tv.openLink(url)
-            else Toast.makeText(app, "Televizyona ulaşılamadı", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(app, L("Televizyona ulaşılamadı", "Can't reach the TV", "Brak połączenia z telewizorem"), Toast.LENGTH_SHORT).show()
             owner.finish()
         }
     }
