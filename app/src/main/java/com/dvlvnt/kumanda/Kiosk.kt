@@ -104,7 +104,7 @@ object Kiosk {
 
 /**
  * Ekran ayarı: dokunulmayınca önce karartılmış bekleme ekranı, süre dolunca normal kapanma.
- * keep: 0 kapalı (telefonun kendi ayarı), -1 sürekli, diğerleri dakika.
+ * keep: 0 kapalı (telefonun kendi ayarı), -1 sürekli, diğerleri saniye.
  */
 object Idle {
     val last = MutableStateFlow(System.currentTimeMillis())
@@ -113,6 +113,25 @@ object Idle {
 
     fun touch() { last.value = System.currentTimeMillis(); if (dim.value) dim.value = false }
 
-    fun keep(c: Context): Int = prefs(c).getInt("keep", 10)
-    fun setKeep(c: Context, v: Int) { prefs(c).edit().putInt("keep", v).apply(); touch() }
+    /** Saniye: 0 kapalı, -1 sürekli. */
+    fun keep(c: Context): Int {
+        val p = prefs(c)
+        if (p.contains("keepS")) return p.getInt("keepS", 600)
+        val old = p.getInt("keep", 10)
+        return if (old <= 0) old else old * 60
+    }
+    fun setKeep(c: Context, sec: Int) { prefs(c).edit().putInt("keepS", sec).apply(); touch() }
+
+    /** Kısa sürelerde kararma, sürenin yarısında başlar. */
+    fun dimAfter(sec: Int): Long = if (sec < 0) DIM_AFTER else minOf(DIM_AFTER, sec * 500L)
+
+    fun label(sec: Int): String = when {
+        sec == 0 -> "Kapalı"
+        sec < 0 -> "Sürekli"
+        sec < 60 -> "$sec sn"
+        sec % 3600 == 0 -> "${sec / 3600} saat"
+        sec >= 3600 -> "${sec / 3600} sa ${(sec % 3600) / 60} dk"
+        sec % 60 == 0 -> "${sec / 60} dk"
+        else -> "${sec / 60} dk ${sec % 60} sn"
+    }
 }

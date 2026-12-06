@@ -898,6 +898,7 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
     val act = ctx as? android.app.Activity
     val kiosk by Kiosk.on.collectAsState()
     var keep by remember { mutableIntStateOf(Idle.keep(ctx)) }
+    var customKeep by remember { mutableStateOf(false) }
     var st by remember { mutableIntStateOf(Tv.start) }
     var tick by remember { mutableIntStateOf(0) }
     val owner = remember(tick) { Kiosk.owner(ctx) }
@@ -919,7 +920,10 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 Section("Ekran açık kalsın")
                 Text("Dokunulmazsa kumanda kararır, sadece soluk bir saat kalır. Dokununca geri gelir. Süre dolunca ekran normal kapanır.", style = T.small)
                 Spacer(Modifier.height(8.dp))
-                Chips(listOf(0 to "Kapalı", 5 to "5 dk", 10 to "10 dk", 30 to "30 dk", 60 to "1 saat", -1 to "Sürekli"), keep) { keep = it; Idle.setKeep(ctx, it) }
+                val presets = listOf(0, 30, 60, 300, 600, 1800, 3600, -1)
+                Chips(presets.map { it to Idle.label(it) } + (-2 to if (keep in presets) "Özel…" else Idle.label(keep)), if (keep in presets) keep else -2) {
+                    if (it == -2) customKeep = true else { keep = it; Idle.setKeep(ctx, it) }
+                }
 
                 Section("Açılışta gösterilecek ekran")
                 listOf("Dokunmatik", "Tuşlar · Yön tuşları", "Tuşlar · Rakamlar ve kanal", "Uygulamalar").forEachIndexed { i, l ->
@@ -958,6 +962,13 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Step(isHome, "Kumanda'yı ana ekran yap", "Ana ekran tuşuna basınca da Kumanda açılır, telefon açılınca da.") {
                         act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Step(
+                        false, "Saat ekranı çıkmasın",
+                        "Telefon ayarlarında Kilit ekranı → Ekran kilidi türü: Yok, ve Always On Display: Kapalı yap. Böylece ekran açılınca saat yerine doğrudan kumanda gelir.",
+                    ) {
+                        act?.let { Kiosk.openSettings(it, android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Step(false, "Sabitlemeyi şifreye bağla", "Telefon ayarlarında “Sabitlemeyi kaldırmadan önce PIN iste” açık olsun. Yoksa geri ve son uygulamalar tuşları birlikte basılı tutulunca çıkılabilir.") {
@@ -1008,6 +1019,39 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 Spacer(Modifier.height(20.dp))
             }
         }
+    }
+    if (customKeep) {
+        var num by remember { mutableStateOf(if (keep > 0) (if (keep % 60 == 0) keep / 60 else keep).toString() else "") }
+        var unit by remember { mutableIntStateOf(if (keep > 0 && keep % 60 != 0) 1 else 60) } // 1 sn, 60 dk, 3600 saat
+        val sec = (num.toIntOrNull() ?: 0) * unit
+        AlertDialog(
+            onDismissRequest = { customKeep = false }, containerColor = K.Panel,
+            title = { Text("Ne kadar açık kalsın?", style = T.h) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        num, { v -> num = v.filter { it.isDigit() }.take(4) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = T.title.copy(fontSize = 26.sp), shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = K.Orange, unfocusedBorderColor = K.KeyEdge, focusedContainerColor = K.Key, unfocusedContainerColor = K.Key),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Chips(listOf(1 to "saniye", 60 to "dakika", 3600 to "saat"), unit) { unit = it }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (sec in 10..86_400) "Dokunulmazsa ${Idle.label(sec)} açık kalır" else "10 saniye ile 24 saat arası bir süre yaz",
+                        style = T.small.copy(color = if (sec in 10..86_400) K.Soft else K.Red),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = sec in 10..86_400, onClick = { keep = sec; Idle.setKeep(ctx, sec); customKeep = false }) {
+                    Text("Kaydet", style = T.bodyB.copy(color = if (sec in 10..86_400) K.Orange else K.KeyEdge))
+                }
+            },
+            dismissButton = { TextButton(onClick = { customKeep = false }) { Text("Vazgeç", style = T.bodyB.copy(color = K.Ink)) } },
+        )
     }
     if (confirmForget) {
         AlertDialog(

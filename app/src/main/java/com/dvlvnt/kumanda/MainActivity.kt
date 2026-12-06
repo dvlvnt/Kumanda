@@ -71,8 +71,8 @@ class MainActivity : ComponentActivity() {
                 delay(1000)
                 val keep = Idle.keep(this@MainActivity)
                 val idle = System.currentTimeMillis() - Idle.last.value
-                val awake = keep != 0 && (keep < 0 || idle < keep * 60_000L)
-                val dim = awake && idle > Idle.DIM_AFTER
+                val awake = keep != 0 && (keep < 0 || idle < keep * 1000L)
+                val dim = awake && idle > Idle.dimAfter(keep)
                 if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val want = if (dim) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -105,6 +105,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Kiosk.enter(this)
+        // kilitli modda ekran açılınca kilit ekranı yerine doğrudan kumanda gelsin (şifresiz kilitte)
+        if (Kiosk.on.value) runCatching {
+            getSystemService(android.app.KeyguardManager::class.java).requestDismissKeyguard(this, null)
+        }
     }
 
     /** Telefonun ses tuşları televizyonun sesini açıp kısar. */
