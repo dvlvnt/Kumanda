@@ -1,0 +1,434 @@
+package com.dvlvnt.kumanda.net
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.wifi.WifiManager
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.URLDecoder
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+
+enum class St { IDLE, CONNECTING, PROMPT, READY, FAIL }
+
+data class Found(val ip: String, val name: String)
+data class AppItem(val id: String, val title: String, val icon: String?)
+
+/**
+ * LG webOS televizyonla yerel ağ üzerinden konuşur (SSAP protokolü).
+ * Bağlantı yalnızca evdeki Wi-Fi içinde kalır; internete hiçbir şey gitmez.
+ */
+object Tv {
+    val state = MutableStateFlow(St.IDLE)
+    val error = MutableStateFlow<String?>(null)
+    val volume = MutableStateFlow(-1)
+    val muted = MutableStateFlow(false)
+    val apps = MutableStateFlow<List<AppItem>>(emptyList())
+    val foreground = MutableStateFlow("")
+
+    private lateinit var p: SharedPreferences
+    private lateinit var pairing: String
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var ws: WebSocket? = null
+    private var pointer: WebSocket? = null
+    private var regId = ""
+    private val ids = AtomicInteger(1)
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<JSONObject?>>()
+    private val subs = ConcurrentHashMap<String, (JSONObject) -> Unit>()
+    private var gen = 0
+    private var retry: Job? = null
+
+    // LG'nin bütün televizyonlarda kullandığı sertifikalar (lgtv2 projesinden)
+    private val LG_FP = setOf(
+        "E2BD6464D3F51C1B95B7697D9D6773C33D9412EBA0299C568C34937D3FE68AA0",
+        "11C5B1C5907750ABB9DA2A6665CCCE2BB288A583F45A3339E71F87BF2F808552",
+    )
+
+    val ip: String? get() = p.getString("ip", null)
+    val name: String get() = p.getString("name", "Televizyon")!!
+    val paired: Boolean get() = p.getString("key", null) != null
+
+    fun init(c: Context) {
+        if (::p.isInitialized) return
+        p = c.getSharedPreferences("tv", Context.MODE_PRIVATE)
+        pairing = c.assets.open("pairing.json").bufferedReader().use { it.readText() }
+    }
+
+    /** LG sertifikası ya da ilk görülen sertifika (sonra hep o) kabul edilir. */
+    private val trust = object : X509TrustManager {
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            if (chain.isNullOrEmpty()) throw CertificateException("sertifika yok")
+            val fps = chain.map { fp(it) }
+            if (fps.any { it in LG_FP }) return
+            val pin = p.getString("pin", null)
+            if (pin == null) { p.edit().putString("pin", fps[0]).apply(); return }
+            if (pin != fps[0]) throw CertificateException("televizyonun sertifikası değişmiş")
+        }
+    }
+
+    private fun fp(c: X509Certificate) =
+        MessageDigest.getInstance("SHA-256").digest(c.encoded).joinToString("") { "%02X".format(it) }
+
+    val http: OkHttpClient by lazy {
+        val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+        OkHttpClient.Builder()
+            .sslSocketFactory(ssl.socketFactory, trust)
+            .hostnameVerifier { _, _ -> true }
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS)
+            .pingInterval(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    // ---------------- bağlantı ----------------
+
+    fun forget() {
+        close()
+        p.edit().clear().apply()
+        state.value = St.IDLE
+    }
+
+    fun connect(target: Found? = null) {
+        if (target != null) {
+            if (target.ip != ip) p.edit().remove("key").remove("pin").remove("mac").apply()
+            p.edit().putString("ip", target.ip).putString("name", target.name).apply()
+        }
+        val host = ip ?: return
+        close()
+        val my = ++gen
+        state.value = St.CONNECTING
+        error.value = null
+        val order = if (p.getBoolean("plain", false)) listOf("ws://$host:3000", "wss://$host:3001") else listOf("wss://$host:3001", "ws://$host:3000")
+        open(order, 0, my)
+    }
+
+    /** Uygulama öne gelince bağlı değilse yeniden dener. */
+    fun ensure() {
+        if (ip != null && (state.value == St.IDLE || state.value == St.FAIL)) connect()
+    }
+
+    private fun open(urls: List<String>, i: Int, my: Int) {
+        if (my != gen) return
+        val url = urls[i]
+        ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (my != gen) { webSocket.close(1000, null); return }
+                p.edit().putBoolean("plain", url.startsWith("ws://")).apply()
+                register(signed = true)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (my == gen) runCatching { handle(JSONObject(text)) }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (my != gen) return
+                if (state.value == St.CONNECTING && i + 1 < urls.size) { open(urls, i + 1, my); return }
+                lost(my, if (t.message?.contains("sertifika") == true) t.message else null)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (my == gen) lost(my, null)
+            }
+        })
+    }
+
+    private fun lost(my: Int, msg: String?) {
+        val wasReady = state.value == St.READY
+        pointer?.cancel(); pointer = null
+        pending.values.forEach { it.complete(null) }; pending.clear()
+        state.value = St.FAIL
+        error.value = msg ?: "Televizyona ulaşılamadı. Açık mı, aynı Wi-Fi'de mi?"
+        if (wasReady) {
+            retry?.cancel()
+            retry = scope.launch {
+                repeat(4) {
+                    delay(2500)
+                    if (my != gen || state.value == St.READY) return@launch
+                    connect()
+                    delay(4000)
+                    if (state.value == St.READY) return@launch
+                }
+            }
+        }
+    }
+
+    fun close() {
+        gen++
+        retry?.cancel()
+        pointer?.cancel(); pointer = null
+        ws?.cancel(); ws = null
+        pending.clear(); subs.clear()
+    }
+
+    private fun register(signed: Boolean) {
+        val o = JSONObject(pairing)
+        if (!signed) {
+            val m = o.getJSONObject("manifest")
+            m.remove("signed"); m.remove("signatures"); m.put("appVersion", "1.0")
+            m.getJSONArray("permissions").put("CONTROL_INPUT_TEXT").put("CONTROL_MOUSE_AND_KEYBOARD")
+        }
+        p.getString("key", null)?.let { o.put("client-key", it) }
+        regId = "reg" + ids.incrementAndGet()
+        ws?.send(JSONObject().put("type", "register").put("id", regId).put("payload", o).toString())
+        p.edit().putBoolean("signed", signed).apply()
+    }
+
+    private fun handle(m: JSONObject) {
+        val id = m.optString("id")
+        val type = m.optString("type")
+        val pl = m.optJSONObject("payload") ?: JSONObject()
+        if (id == regId) {
+            when (type) {
+                "registered" -> {
+                    pl.optString("client-key").takeIf { it.isNotBlank() }?.let { p.edit().putString("key", it).apply() }
+                    state.value = St.READY
+                    error.value = null
+                    scope.launch { afterReady() }
+                }
+                "response" -> if (pl.optString("pairingType") == "PROMPT") state.value = St.PROMPT
+                "error" -> {
+                    val e = m.optString("error")
+                    if (e.contains("blacklisted", true) && p.getBoolean("signed", true)) { register(signed = false); return }
+                    if (e.contains("cancel", true) || e.contains("reject", true) || e.contains("denied", true)) {
+                        error.value = "Televizyonda bağlantı reddedildi. Yeniden dene ve “Kabul et” de."
+                    } else error.value = "Televizyon bağlantıyı kabul etmedi ($e)"
+                    p.edit().remove("key").apply()
+                    state.value = St.FAIL
+                }
+            }
+            return
+        }
+        subs[id]?.let { it(pl); return }
+        pending.remove(id)?.complete(if (type == "error") null else pl)
+    }
+
+    private fun send(type: String, uri: String, payload: JSONObject?, id: String = "c" + ids.incrementAndGet()): String {
+        val o = JSONObject().put("type", type).put("id", id).put("uri", uri)
+        if (payload != null) o.put("payload", payload)
+        ws?.send(o.toString())
+        return id
+    }
+
+    suspend fun ask(uri: String, payload: JSONObject? = null): JSONObject? {
+        if (state.value != St.READY) return null
+        val d = CompletableDeferred<JSONObject?>()
+        val id = "q" + ids.incrementAndGet()
+        pending[id] = d
+        send("request", uri, payload, id)
+        return withTimeoutOrNull(6000) { d.await() }.also { pending.remove(id) }
+    }
+
+    fun fire(uri: String, payload: JSONObject? = null) {
+        if (state.value == St.READY) send("request", uri, payload)
+    }
+
+    private fun subscribe(uri: String, cb: (JSONObject) -> Unit) {
+        val id = "s" + ids.incrementAndGet()
+        subs[id] = cb
+        send("subscribe", uri, null, id)
+    }
+
+    private suspend fun afterReady() {
+        subscribe("ssap://audio/getVolume") { pl ->
+            val v = pl.optJSONObject("volumeStatus")
+            volume.value = v?.optInt("volume", volume.value) ?: pl.optInt("volume", volume.value)
+            muted.value = v?.optBoolean("muteStatus", muted.value) ?: pl.optBoolean("muted", muted.value)
+        }
+        subscribe("ssap://com.webos.applicationManager/getForegroundAppInfo") { pl ->
+            foreground.value = pl.optString("appId")
+        }
+        openPointer()
+        ask("ssap://com.webos.service.connectionmanager/getinfo")?.let { r ->
+            val mac = r.optJSONObject("wifiInfo")?.optString("macAddress")?.takeIf { it.isNotBlank() }
+            val wired = r.optJSONObject("wiredInfo")?.optString("macAddress")?.takeIf { it.isNotBlank() }
+            val all = listOfNotNull(wired, mac).joinToString(",")
+            if (all.isNotBlank()) p.edit().putString("mac", all).apply()
+        }
+        loadApps()
+    }
+
+    suspend fun loadApps() {
+        val r = ask("ssap://com.webos.applicationManager/listLaunchPoints") ?: return
+        val a = r.optJSONArray("launchPoints") ?: JSONArray()
+        apps.value = (0 until a.length()).map { a.getJSONObject(it) }
+            .filter { !it.optBoolean("hidden") }
+            .map { AppItem(it.optString("id"), it.optString("title"), it.optString("largeIcon").ifBlank { it.optString("icon") }.ifBlank { null }) }
+    }
+
+    // ---------------- imleç ve tuşlar ----------------
+
+    private suspend fun openPointer() {
+        val r = ask("ssap://com.webos.service.networkinput/getPointerInputSocket") ?: return
+        val path = r.optString("socketPath").ifBlank { return }
+        val my = gen
+        pointer = http.newWebSocket(Request.Builder().url(path).build(), object : WebSocketListener() {
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (my == gen && state.value == St.READY) scope.launch { delay(1500); if (my == gen) openPointer() }
+            }
+        })
+    }
+
+    private fun pt(type: String, vararg kv: Pair<String, Any>) {
+        val sb = StringBuilder("type:").append(type).append('\n')
+        kv.forEach { (k, v) -> sb.append(k).append(':').append(v).append('\n') }
+        sb.append('\n')
+        pointer?.send(sb.toString())
+    }
+
+    fun move(dx: Int, dy: Int) = pt("move", "dx" to dx, "dy" to dy, "down" to 0)
+    fun click() = pt("click")
+    fun scroll(dy: Int) = pt("scroll", "dx" to 0, "dy" to dy)
+    fun button(name: String) {
+        if (pointer != null) pt("button", "name" to name)
+    }
+
+    fun volUp() = fire("ssap://audio/volumeUp")
+    fun volDown() = fire("ssap://audio/volumeDown")
+    fun mute() = fire("ssap://audio/setMute", JSONObject().put("mute", !muted.value))
+    fun powerOff() = fire("ssap://system/turnOff")
+    fun play() = fire("ssap://media.controls/play")
+    fun pause() = fire("ssap://media.controls/pause")
+    fun rewind() = fire("ssap://media.controls/rewind")
+    fun forward() = fire("ssap://media.controls/fastForward")
+    fun chUp() = fire("ssap://tv/channelUp")
+    fun chDown() = fire("ssap://tv/channelDown")
+    fun launch(id: String) = fire("ssap://system.launcher/launch", JSONObject().put("id", id))
+    fun type(text: String) = fire("ssap://com.webos.service.ime/insertText", JSONObject().put("text", text).put("replace", 0))
+    fun erase(n: Int) = fire("ssap://com.webos.service.ime/deleteCharacters", JSONObject().put("count", n))
+    fun enter() = fire("ssap://com.webos.service.ime/sendEnterKey")
+    fun toast(msg: String) = fire("ssap://system.notifications/createToast", JSONObject().put("message", msg))
+
+    /** Bir bağlantıyı televizyonda açar: YouTube linki YouTube uygulamasında, diğerleri tarayıcıda. */
+    fun openLink(raw: String) {
+        val url = raw.trim().let { if (it.startsWith("http")) it else "https://$it" }
+        val yt = Regex("(?:youtube\\.com/(?:watch\\?v=|shorts/|live/)|youtu\\.be/)([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1)
+        if (yt != null) fire("ssap://system.launcher/launch", JSONObject().put("id", "youtube.leanback.v4").put("contentId", yt))
+        else fire("ssap://system.launcher/open", JSONObject().put("target", url))
+    }
+
+    /** Arama: kelime yazılırsa tarayıcıda Google araması açar. */
+    fun openOrSearch(q: String) {
+        val t = q.trim()
+        if (t.isEmpty()) return
+        val looksLink = t.contains('.') && !t.contains(' ')
+        if (looksLink) openLink(t)
+        else fire("ssap://system.launcher/open", JSONObject().put("target", "https://www.google.com/search?q=" + java.net.URLEncoder.encode(t, "UTF-8")))
+    }
+
+    // ---------------- açma (Wake-on-LAN) ----------------
+
+    val canWake: Boolean get() = !p.getString("mac", null).isNullOrBlank()
+
+    suspend fun wake(c: Context) = withContext(Dispatchers.IO) {
+        val macs = p.getString("mac", null)?.split(',')?.filter { it.isNotBlank() } ?: return@withContext false
+        val targets = mutableListOf("255.255.255.255")
+        ip?.substringBeforeLast('.')?.let { targets += "$it.255" }
+        runCatching {
+            DatagramSocket().use { s ->
+                s.broadcast = true
+                repeat(4) {
+                    macs.forEach { mac ->
+                        val hex = mac.filter { it.isLetterOrDigit() }
+                        if (hex.length != 12) return@forEach
+                        val mb = ByteArray(6) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+                        val pkt = ByteArray(102) { 0xFF.toByte() }
+                        for (i in 0 until 16) System.arraycopy(mb, 0, pkt, 6 + i * 6, 6)
+                        targets.forEach { t -> s.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(t), 9)) }
+                    }
+                    Thread.sleep(150)
+                }
+            }
+        }
+        launchReconnect()
+        true
+    }
+
+    private fun launchReconnect() = scope.launch {
+        repeat(8) {
+            delay(2500)
+            if (state.value == St.READY) return@launch
+            connect()
+        }
+    }
+
+    // ---------------- arama (SSDP) ----------------
+
+    suspend fun discover(c: Context): List<Found> = withContext(Dispatchers.IO) {
+        val wm = c.applicationContext.getSystemService(WifiManager::class.java)
+        val lock = wm.createMulticastLock("kumanda").apply { setReferenceCounted(false); acquire() }
+        val out = LinkedHashMap<String, Found>()
+        try {
+            DatagramSocket().use { s ->
+                s.soTimeout = 600
+                val msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n" +
+                    "ST: urn:lge-com:service:webos-second-screen:1\r\n\r\n").toByteArray()
+                val group = InetAddress.getByName("239.255.255.250")
+                val end = System.currentTimeMillis() + 4000
+                var sent = 0
+                val buf = ByteArray(2048)
+                while (System.currentTimeMillis() < end) {
+                    if (sent < 3) { s.send(DatagramPacket(msg, msg.size, group, 1900)); sent++ }
+                    try {
+                        val pk = DatagramPacket(buf, buf.size)
+                        s.receive(pk)
+                        val txt = String(pk.data, 0, pk.length)
+                        val ipAddr = pk.address.hostAddress ?: continue
+                        val hdr = txt.lines().associate { l ->
+                            val k = l.substringBefore(':', "").trim().lowercase()
+                            k to l.substringAfter(':', "").trim()
+                        }
+                        val nm = hdr["dlnadevicename.lge.com"]?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+                            ?: "LG televizyon"
+                        out[ipAddr] = Found(ipAddr, nm)
+                    } catch (_: java.net.SocketTimeoutException) {
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            runCatching { lock.release() }
+        }
+        out.values.toList()
+    }
+
+    // ---------------- uygulama simgeleri ----------------
+
+    private val icons = ConcurrentHashMap<String, Bitmap>()
+
+    suspend fun icon(url: String): Bitmap? = icons[url] ?: withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                r.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            }
+        }.getOrNull()?.also { icons[url] = it }
+    }
+}
