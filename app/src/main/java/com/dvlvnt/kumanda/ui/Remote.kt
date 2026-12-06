@@ -1186,6 +1186,14 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 )
                 Spacer(Modifier.height(6.dp))
                 MenuItem(L("Başka televizyona bağlan", "Connect to another TV", "Połącz z innym telewizorem"), danger = true) { confirmForget = true }
+
+                Section(L("Hakkında", "About", "O aplikacji"))
+                val ver = remember {
+                    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "1.0"
+                }
+                Text("Kumanda", style = T.bodyB)
+                Text(L("Sürüm $ver", "Version $ver", "Wersja $ver"), style = T.small)
+                Text(L("Geliştirici: lvnt", "Developer: lvnt", "Twórca: lvnt"), style = T.small)
                 Spacer(Modifier.height(20.dp))
             }
         }
