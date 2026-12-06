@@ -167,7 +167,7 @@ fun Connect() {
             }
         }
         Spacer(Modifier.height(36.dp))
-        About(Modifier.fillMaxWidth(), compact = true)
+        About(Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
     }
 }

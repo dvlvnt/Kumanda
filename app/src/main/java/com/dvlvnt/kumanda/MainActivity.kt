@@ -107,8 +107,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        Tv.ensure()
+        Tv.visible = true
+        Tv.wakeCheck()
         Idle.touch()
+    }
+
+    override fun onStop() {
+        Tv.visible = false
+        super.onStop()
     }
 
     override fun onResume() {

@@ -269,17 +269,36 @@ object Tv {
         pending.values.forEach { it.complete(null) }; pending.clear()
         state.value = St.FAIL
         error.value = msg ?: L("Televizyona ulaşılamadı. Açık mı, aynı Wi-Fi'de mi?", "Can't reach the TV. Is it on and on the same Wi-Fi?", "Brak połączenia z telewizorem. Czy jest włączony i w tej samej sieci Wi-Fi?")
-        if (wasReady) {
-            retry?.cancel()
-            retry = scope.launch {
-                repeat(4) {
-                    delay(2500)
-                    if (my != gen || state.value == St.READY) return@launch
-                    connect()
-                    delay(4000)
-                    if (state.value == St.READY) return@launch
-                }
+        if (wasReady || visible) keepTrying(my)
+    }
+
+    /** Uygulama ekrandayken bağlantı kopunca vazgeçmeden yeniden dener (aralık giderek uzar). */
+    @Volatile var visible = false
+    private fun keepTrying(my: Int) {
+        retry?.cancel()
+        retry = scope.launch {
+            var wait = 1500L
+            while (true) {
+                delay(wait)
+                if (state.value == St.READY || !visible) return@launch
+                connect()
+                delay(4000)
+                if (state.value == St.READY) return@launch
+                wait = (wait * 2).coerceAtMost(10_000)
             }
+        }
+    }
+
+    /** Ekran açılınca: bağlı görünüyorsa gerçekten bağlı mı diye bakar, değilse hemen yeniden bağlanır. */
+    fun wakeCheck() {
+        if (ip == null) return
+        when (state.value) {
+            St.READY -> scope.launch {
+                val ok = withTimeoutOrNull(2500) { ask("ssap://audio/getVolume") } != null
+                if (!ok && state.value == St.READY) connect()
+            }
+            St.IDLE, St.FAIL -> connect()
+            else -> {}
         }
     }
 

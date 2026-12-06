@@ -196,7 +196,10 @@ fun Remote() {
             }
             }
 
-            if (!ready) Banner(state)
+            // kısa kopmalarda uyarı gösterme; birkaç saniye bağlanamazsa göster
+            var showBanner by remember { mutableStateOf(false) }
+            LaunchedEffect(state) { showBanner = false; if (state != St.READY) { delay(5000); showBanner = true } }
+            if (!ready && showBanner) Banner(state)
 
             Tabs(tab) { tab = it }
             Spacer(Modifier.height(12.dp))
@@ -327,8 +330,8 @@ private fun Banner(state: St) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (state == St.FAIL) (if (Tv.canWake) L("Televizyon kapalı olabilir. Açmak için turuncu tuşa bas.", "The TV may be off. Press the orange button to turn it on.", "Telewizor może być wyłączony. Naciśnij pomarańczowy przycisk, aby go włączyć.") else L("Televizyona ulaşılamadı.", "Can't reach the TV.", "Nie można połączyć się z telewizorem."))
-            else L("Bağlanıyor…", "Connecting…", "Łączenie…"),
+            if (Tv.canWake) L("Televizyona bağlanmaya çalışıyorum. Televizyon kapalıysa açmak için turuncu tuşa bas.", "Trying to reach the TV. If it's off, press the orange button to turn it on.", "Próbuję połączyć się z telewizorem. Jeśli jest wyłączony, naciśnij pomarańczowy przycisk.")
+            else L("Televizyona bağlanmaya çalışıyorum. Televizyon açık ve aynı Wi-Fi'de mi?", "Trying to reach the TV. Is it on and on the same Wi-Fi?", "Próbuję połączyć się z telewizorem. Czy jest włączony i w tej samej sieci Wi-Fi?"),
             style = T.small.copy(color = K.Ink), modifier = Modifier.weight(1f).padding(vertical = 10.dp),
         )
         if (state == St.FAIL) TextButton(onClick = { Tv.connect() }) { Text(L("Yeniden dene", "Try again", "Spróbuj ponownie"), style = T.bodyB.copy(color = K.Orange)) }
@@ -1377,43 +1380,33 @@ private fun SlideToUnlock(shake: Int, onUnlock: () -> Unit) {
     }
 }
 
-/** Hakkında: simge, ad, sürüm ve geliştirici; ortalı. compact = ilk kurulum ekranının altındaki küçük hâli. */
+/** Hakkında: ayarlarda ve ilk kurulum ekranında aynı görünüm. */
 @Composable
-fun About(modifier: Modifier = Modifier, compact: Boolean = false) {
+fun About(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val ver = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "1.0" }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (!compact) {
-            Text(L("Hakkında", "About", "O aplikacji"), style = T.small.copy(letterSpacing = 1.sp))
-            Spacer(Modifier.height(12.dp))
-        }
-        val icon = if (compact) 44.dp else 76.dp
+        Text(L("Hakkında", "About", "O aplikacji"), style = T.small)
+        Spacer(Modifier.height(10.dp))
         Box(
-            Modifier.size(icon).clip(RoundedCornerShape(icon * 0.28f)).background(K.Body)
-                .border(1.dp, K.KeyEdge, RoundedCornerShape(icon * 0.28f)),
+            Modifier.size(52.dp).clip(RoundedCornerShape(15.dp)).background(K.Body).border(1.dp, K.KeyEdge, RoundedCornerShape(15.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Image(androidx.compose.ui.res.painterResource(com.dvlvnt.kumanda.R.drawable.ic_fg), null, Modifier.fillMaxSize())
         }
-        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-        Text("Kumanda", style = if (compact) T.bodyB else T.title.copy(fontSize = 22.sp))
+        Spacer(Modifier.height(8.dp))
+        Text("Kumanda", style = T.bodyB.copy(fontSize = 17.sp))
         Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                L("Sürüm $ver", "Version $ver", "Wersja $ver"),
-                style = T.key.copy(color = K.Ink),
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(K.KeyEdge.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 3.dp),
-            )
-        }
-        Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
-        Box(Modifier.width(28.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(K.Orange))
-        Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+        Text(
+            L("Sürüm $ver", "Version $ver", "Wersja $ver"),
+            style = T.key.copy(color = K.Ink),
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(K.KeyEdge.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 3.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.width(24.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(K.Orange))
+        Spacer(Modifier.height(6.dp))
         Text(L("Geliştirici", "Developer", "Twórca"), style = T.small)
-        Text("lvnt", style = T.h.copy(fontSize = if (compact) 16.sp else 20.sp, letterSpacing = 2.sp))
-        if (!compact) {
-            Spacer(Modifier.height(6.dp))
-            Text(L("LG webOS televizyonlar için", "For LG webOS TVs", "Dla telewizorów LG webOS"), style = T.small)
-        }
+        Text("lvnt", style = T.bodyB.copy(fontSize = 16.sp, letterSpacing = 2.sp))
     }
 }
 
