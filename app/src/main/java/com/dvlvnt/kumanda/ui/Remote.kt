@@ -92,6 +92,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -154,7 +156,7 @@ fun Remote() {
     val muted by Tv.muted.collectAsState()
     val vol by Tv.volume.collectAsState()
     val note by Tv.note.collectAsState()
-    var tab by remember { mutableIntStateOf(1) }
+    var tab by remember { mutableIntStateOf(when (Tv.start) { 0 -> 0; 3 -> 2; else -> 1 }) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     val scope = rememberCoroutineScope()
     val ready = state == St.READY
@@ -460,7 +462,7 @@ private fun MediaRow() {
 private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
     val ch by Tv.channel.collectAsState()
     var typed by remember { mutableStateOf("") }
-    var mode by remember { mutableIntStateOf(1) } // 0 yön tuşları, 1 rakamlar
+    var mode by remember { mutableIntStateOf(if (Tv.start == 1) 0 else 1) } // 0 yön tuşları, 1 rakamlar
     LaunchedEffect(typed) {
         if (typed.isNotEmpty()) { delay(1600); Tv.openChannelNumber(typed); typed = "" }
     }
@@ -883,6 +885,20 @@ private fun MenuDialog(onClose: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("Telefonun ses tuşları da televizyonun sesini değiştirir.", style = T.small)
+                Spacer(Modifier.height(18.dp))
+                Text("Açılışta gösterilecek ekran", style = T.bodyB)
+                Spacer(Modifier.height(6.dp))
+                var st by remember { mutableIntStateOf(Tv.start) }
+                listOf("Dokunmatik", "Tuşlar · Yön tuşları", "Tuşlar · Rakamlar ve kanal", "Uygulamalar").forEachIndexed { i, l ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { st = i; Tv.start = i }.padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = st == i, onClick = { st = i; Tv.start = i }, colors = RadioButtonDefaults.colors(selectedColor = K.Orange))
+                        Spacer(Modifier.width(6.dp))
+                        Text(l, style = T.body)
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Tamam", style = T.bodyB.copy(color = K.Ink)) } },

@@ -90,6 +90,11 @@ object Tv {
     val name: String get() = p.getString("name", "Televizyon")!!
     val paired: Boolean get() = p.getString("key", null) != null
 
+    /** Açılış ekranı: 0 Dokunmatik, 1 Yön tuşları, 2 Rakamlar ve kanal, 3 Uygulamalar. */
+    var start: Int
+        get() = p.getInt("start", 2)
+        set(v) = p.edit().putInt("start", v).apply()
+
     fun init(c: Context) {
         if (::p.isInitialized) return
         p = c.getSharedPreferences("tv", Context.MODE_PRIVATE)
@@ -129,7 +134,8 @@ object Tv {
 
     fun forget() {
         close()
-        p.edit().clear().apply()
+        val st = start
+        p.edit().clear().putInt("start", st).apply()
         state.value = St.IDLE
     }
 
