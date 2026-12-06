@@ -296,6 +296,7 @@ object Tv {
             if (all.isNotBlank()) p.edit().putString("mac", all).apply()
         }
         loadApps()
+        channels()
     }
 
     suspend fun loadApps() {
@@ -406,12 +407,19 @@ object Tv {
 
     // ---------------- kanallar ve girişler ----------------
 
-    suspend fun channels(): List<Channel> {
-        val r = ask("ssap://tv/getChannelList") ?: return emptyList()
-        val a = r.optJSONArray("channelList") ?: return emptyList()
-        return (0 until a.length()).map { a.getJSONObject(it) }
+    /** Kanal listesi önceden alınıp saklanır; sayfa açılınca beklemeden görünür. */
+    val channelList = MutableStateFlow<List<Channel>>(emptyList())
+    private var channelsAt = 0L
+
+    suspend fun channels(force: Boolean = false): List<Channel> {
+        if (!force && channelList.value.isNotEmpty() && System.currentTimeMillis() - channelsAt < 30 * 60_000L) return channelList.value
+        val r = ask("ssap://tv/getChannelList") ?: return channelList.value
+        val a = r.optJSONArray("channelList") ?: return channelList.value
+        val l = (0 until a.length()).map { a.getJSONObject(it) }
             .filter { !it.optBoolean("skipped") && !it.optBoolean("Invisible") }
             .map { Channel(it.optString("channelId"), it.optString("channelNumber"), it.optString("channelName")) }
+        if (l.isNotEmpty()) { channelList.value = l; channelsAt = System.currentTimeMillis() }
+        return channelList.value
     }
 
     fun openChannel(c: Channel) = fire("ssap://tv/openChannel", JSONObject().put("channelId", c.id))

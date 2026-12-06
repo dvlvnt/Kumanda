@@ -121,6 +121,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -198,7 +200,7 @@ fun Remote() {
 
     when (sheet) {
         Sheet.TYPE -> Bottom({ sheet = Sheet.NONE }) { TypeSheet() }
-        Sheet.CHANNELS -> Bottom({ sheet = Sheet.NONE }) { ChannelSheet { sheet = Sheet.NONE } }
+        Sheet.CHANNELS -> Bottom({ sheet = Sheet.NONE }, drag = false) { ChannelSheet { sheet = Sheet.NONE } }
         Sheet.INPUTS -> Bottom({ sheet = Sheet.NONE }) { InputSheet { sheet = Sheet.NONE } }
         Sheet.MENU -> MenuDialog { sheet = Sheet.NONE }
         Sheet.NONE -> {}
@@ -207,10 +209,11 @@ fun Remote() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Bottom(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+private fun Bottom(onDismiss: () -> Unit, drag: Boolean = true, content: @Composable () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetGesturesEnabled = drag,
         containerColor = K.Panel,
     ) { content() }
 }
@@ -441,44 +444,59 @@ private fun MediaRow() {
 private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
     val ch by Tv.channel.collectAsState()
     var typed by remember { mutableStateOf("") }
+    var mode by remember { mutableIntStateOf(0) } // 0 yön tuşları, 1 rakamlar
     LaunchedEffect(typed) {
         if (typed.isNotEmpty()) { delay(1600); Tv.openChannelNumber(typed); typed = "" }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        DPad()
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconKey(Icons.Rounded.Settings, "Ayarlar", Modifier.weight(1f).fillMaxHeight(), label = "Ayarlar") { Tv.button("MENU") }
-            IconKey(Icons.Rounded.Info, "Bilgi", Modifier.weight(1f).fillMaxHeight(), label = "Bilgi") { Tv.button("INFO") }
-            IconKey(Icons.Rounded.FormatListNumbered, "Kanal listesi", Modifier.weight(1f).fillMaxHeight(), label = "Kanallar", onClick = onChannels)
-            IconKey(Icons.Rounded.Input, "Giriş", Modifier.weight(1f).fillMaxHeight(), label = "Giriş", onClick = onInputs)
+    // sayfa kaymaz: her şey eldeki yüksekliğe sığacak şekilde ölçülür
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(K.KeyEdge.copy(alpha = 0.35f)).padding(3.dp)) {
+            listOf("Yön tuşları", "Rakamlar ve kanal").forEachIndexed { i, l ->
+                val on = mode == i
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(if (on) K.Key else Color.Transparent).clickable { mode = i },
+                    contentAlignment = Alignment.Center,
+                ) { Text(l, style = T.key.copy(color = if (on) K.Ink else K.Soft, fontSize = 13.sp)) }
+            }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
-        Row(Modifier.fillMaxWidth().height(268.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // rakamlar: 3 sütun, 4 satır, alanı tamamen doldurur
-            Column(Modifier.weight(3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("sil", "0", "git")).forEach { row ->
-                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { k ->
-                            val m = Modifier.weight(1f).fillMaxHeight()
-                            when (k) {
-                                "sil" -> IconKey(Icons.Rounded.Backspace, "Sil", m) { typed = typed.dropLast(1) }
-                                "git" -> KeyCap(m, tone = if (typed.isNotEmpty()) Tone.ORANGE else Tone.LIGHT, desc = "Kanala git", onClick = {
-                                    if (typed.isNotEmpty()) { Tv.openChannelNumber(typed); typed = "" } else Tv.button("ENTER")
-                                }) { Text("Git", style = T.h.copy(color = if (typed.isNotEmpty()) Color.White else K.Ink)) }
-                                else -> KeyCap(m, desc = k, onClick = { if (typed.length < 4) typed += k }) {
-                                    Text(k, style = T.title.copy(fontSize = 28.sp))
+        if (mode == 0) {
+            Box(Modifier.weight(1f).fillMaxWidth()) { DPad() }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconKey(Icons.Rounded.Settings, "Ayarlar", Modifier.weight(1f).fillMaxHeight(), label = "Ayarlar") { Tv.button("MENU") }
+                IconKey(Icons.Rounded.Info, "Bilgi", Modifier.weight(1f).fillMaxHeight(), label = "Bilgi") { Tv.button("INFO") }
+                IconKey(Icons.Rounded.FormatListNumbered, "Kanal listesi", Modifier.weight(1f).fillMaxHeight(), label = "Kanallar", onClick = onChannels)
+                IconKey(Icons.Rounded.Input, "Giriş", Modifier.weight(1f).fillMaxHeight(), label = "Giriş", onClick = onInputs)
+            }
+        } else {
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("sil", "0", "git")).forEach { row ->
+                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { k ->
+                                val m = Modifier.weight(1f).fillMaxHeight()
+                                when (k) {
+                                    "sil" -> IconKey(Icons.Rounded.Backspace, "Sil", m) { typed = typed.dropLast(1) }
+                                    "git" -> KeyCap(m, tone = if (typed.isNotEmpty()) Tone.ORANGE else Tone.LIGHT, desc = "Kanala git", onClick = {
+                                        if (typed.isNotEmpty()) { Tv.openChannelNumber(typed); typed = "" } else Tv.button("ENTER")
+                                    }) { Text("Git", style = T.h.copy(color = if (typed.isNotEmpty()) Color.White else K.Ink)) }
+                                    else -> KeyCap(m, desc = k, onClick = { if (typed.length < 4) typed += k }) {
+                                        Text(k, style = T.title.copy(fontSize = 28.sp))
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                Column(Modifier.weight(1.05f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChannelRocker(Modifier.weight(1f).fillMaxWidth(), typed.ifEmpty { ch?.number ?: "" }, typed.isNotEmpty())
+                    IconKey(Icons.Rounded.FormatListNumbered, "Kanal listesi", Modifier.fillMaxWidth().height(54.dp), label = "Liste", onClick = onChannels)
+                }
             }
-            ChannelRocker(Modifier.weight(1.05f).fillMaxHeight(), typed.ifEmpty { ch?.number ?: "" }, typed.isNotEmpty())
         }
-        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -505,8 +523,8 @@ private fun ChannelRocker(modifier: Modifier, shown: String, typing: Boolean) {
 
 @Composable
 private fun DPad() {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val d = minOf(maxWidth * 0.78f, 250.dp)
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val d = minOf(maxWidth * 0.9f, maxHeight, 300.dp)
         Box(Modifier.size(d).clip(CircleShape).background(K.KeyEdge.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
             val k = d * 0.26f
             Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowUp, "Yukarı", Modifier.size(k), shape = CircleShape) { Tv.button("UP") } }
@@ -522,11 +540,17 @@ private fun DPad() {
 
 @Composable
 private fun ChannelSheet(onClose: () -> Unit) {
-    val list by produceState<List<Channel>?>(null) { value = Tv.channels() }
+    val cached by Tv.channelList.collectAsState()
+    var loaded by remember { mutableStateOf(cached.isNotEmpty()) }
+    LaunchedEffect(Unit) { Tv.channels(); loaded = true }
+    val list: List<Channel>? = if (cached.isEmpty() && !loaded) null else cached
     val cur by Tv.channel.collectAsState()
     var q by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
-        Text("Kanallar", style = T.h)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Kanallar", style = T.h, modifier = Modifier.weight(1f))
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Kapat", tint = K.Ink) }
+        }
         Spacer(Modifier.height(10.dp))
         Field(q, { q = it }, "Kanal adı ya da numarası", Icons.Rounded.Search)
         Spacer(Modifier.height(10.dp))
@@ -597,7 +621,10 @@ private fun AppsTab() {
         if (apps.isEmpty()) Tv.loadApps()
         clipText = clip(ctx)?.takeIf { Tv.target(it) !is Target.Search && it !in Tv.recent.value }
     }
+    val kb = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     fun go(text: String) {
+        kb?.hide(); focus.clearFocus()
         if (busy || text.isBlank()) return
         q = text
         phase = 1
