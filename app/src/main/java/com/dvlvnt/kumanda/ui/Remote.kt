@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.animation.core.Animatable
@@ -1295,10 +1296,15 @@ private fun LockLayer(headerBottom: Float) {
     Box(
         Modifier.fillMaxSize().pointerInput(Unit) {
             // kilitliyken dokunuşlar hiçbir tuşa ulaşmaz
+            // en üstteki katman olduğu için alttaki tuşlara dokunuş gitmez; kaydırma çubuğunu engellememek için tüketmeyiz
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false).consume()
-                shake++
-                do { val e = awaitPointerEvent(); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                var dragged = false
+                do {
+                    val e = awaitPointerEvent(PointerEventPass.Final)
+                    if (e.changes.any { it.isConsumed }) dragged = true
+                } while (e.changes.any { it.pressed })
+                if (!dragged) shake++
             }
         },
     ) {
@@ -1332,12 +1338,27 @@ private fun SlideToUnlock(shake: Int, onUnlock: () -> Unit) {
             nudge.snapTo(0f); nudge.animateTo(1f, tween(140)); nudge.animateTo(-1f, tween(140)); nudge.animateTo(0f, tween(140))
         }
     }
+    val density = LocalDensity.current
+    var maxPx by remember { mutableStateOf(0f) }
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(68.dp).graphicsLayer { translationX = nudge.value * 10.dp.toPx() }
-            .clip(RoundedCornerShape(34.dp)).background(K.Dark),
+            .clip(RoundedCornerShape(34.dp)).background(K.Dark)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            if (maxPx > 0 && x.value > maxPx * 0.75f) {
+                                x.animateTo(maxPx, tween(120)); haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onUnlock(); x.snapTo(0f)
+                            } else x.animateTo(0f, spring(dampingRatio = 0.6f))
+                        }
+                    },
+                    onDragCancel = { scope.launch { x.animateTo(0f) } },
+                ) { ch, d -> ch.consume(); scope.launch { x.snapTo((x.value + d).coerceIn(0f, maxPx)) } }
+            },
     ) {
         val thumb = 60.dp
-        val maxPx = with(LocalDensity.current) { (maxWidth - thumb - 8.dp).toPx() }
+        maxPx = with(density) { (maxWidth - thumb - 8.dp).toPx() }
         val k = if (maxPx > 0) (x.value / maxPx).coerceIn(0f, 1f) else 0f
         Text(
             L("Açmak için kaydır  →", "Slide to unlock  →", "Przesuń, aby odblokować  →"),
@@ -1345,20 +1366,7 @@ private fun SlideToUnlock(shake: Int, onUnlock: () -> Unit) {
             modifier = Modifier.align(Alignment.Center).padding(start = 40.dp),
         )
         Box(
-            Modifier.padding(4.dp).offset { IntOffset(x.value.roundToInt(), 0) }.size(thumb).clip(CircleShape).background(K.Orange)
-                .pointerInput(maxPx) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            scope.launch {
-                                if (x.value > maxPx * 0.8f) {
-                                    x.animateTo(maxPx, tween(120)); haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onUnlock(); x.snapTo(0f)
-                                } else x.animateTo(0f, spring(dampingRatio = 0.6f))
-                            }
-                        },
-                        onDragCancel = { scope.launch { x.animateTo(0f) } },
-                    ) { ch, d -> ch.consume(); scope.launch { x.snapTo((x.value + d).coerceIn(0f, maxPx)) } }
-                },
+            Modifier.padding(4.dp).offset { IntOffset(x.value.roundToInt(), 0) }.size(thumb).clip(CircleShape).background(K.Orange),
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (k > 0.8f) Icons.Rounded.LockOpen else Icons.Rounded.Lock, L("Kilidi aç", "Unlock", "Odblokuj"), tint = Color.White, modifier = Modifier.size(26.dp))
