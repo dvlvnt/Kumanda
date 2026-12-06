@@ -154,7 +154,7 @@ fun Remote() {
     val muted by Tv.muted.collectAsState()
     val vol by Tv.volume.collectAsState()
     val note by Tv.note.collectAsState()
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(1) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     val scope = rememberCoroutineScope()
     val ready = state == St.READY
@@ -460,7 +460,7 @@ private fun MediaRow() {
 private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
     val ch by Tv.channel.collectAsState()
     var typed by remember { mutableStateOf("") }
-    var mode by remember { mutableIntStateOf(0) } // 0 yön tuşları, 1 rakamlar
+    var mode by remember { mutableIntStateOf(1) } // 0 yön tuşları, 1 rakamlar
     LaunchedEffect(typed) {
         if (typed.isNotEmpty()) { delay(1600); Tv.openChannelNumber(typed); typed = "" }
     }
