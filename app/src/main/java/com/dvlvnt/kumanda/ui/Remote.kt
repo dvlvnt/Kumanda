@@ -981,7 +981,7 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 }
 
                 Section("Güvenlik")
-                MenuItem("Ayarlar şifresini değiştir", onChangePin)
+                MenuItem("Ayarlar şifresini değiştir", onClick = onChangePin)
 
                 Section("Televizyon")
                 Text("${Tv.name}  ·  ${Tv.ip ?: "-"}", style = T.body)
