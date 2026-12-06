@@ -4,6 +4,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
@@ -147,7 +152,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private enum class Sheet { NONE, TYPE, CHANNELS, INPUTS, MENU }
+private enum class Sheet { NONE, TYPE, CHANNELS, INPUTS, MENU, PIN, NEWPIN }
 
 @Composable
 fun Remote() {
@@ -163,7 +168,7 @@ fun Remote() {
 
     Box(Modifier.fillMaxSize().background(K.Body)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
-            Header(state, onMenu = { sheet = Sheet.MENU }) {
+            Header(state, onMenu = { sheet = if (Tv.hasPin) Sheet.PIN else Sheet.NEWPIN }) {
                 if (ready) Tv.powerOff() else scope.launch { if (Tv.canWake) { Tv.say("Açılıyor…"); Tv.wake(ctx) } else Tv.connect() }
             }
 
@@ -207,7 +212,9 @@ fun Remote() {
         Sheet.TYPE -> Bottom({ sheet = Sheet.NONE }) { TypeSheet() }
         Sheet.CHANNELS -> Bottom({ sheet = Sheet.NONE }, drag = false) { ChannelSheet { sheet = Sheet.NONE } }
         Sheet.INPUTS -> Bottom({ sheet = Sheet.NONE }) { InputSheet { sheet = Sheet.NONE } }
-        Sheet.MENU -> MenuDialog { sheet = Sheet.NONE }
+        Sheet.MENU -> MenuDialog(onChangePin = { sheet = Sheet.NEWPIN }) { sheet = Sheet.NONE }
+        Sheet.PIN -> PinDialog(newPin = false, onCancel = { sheet = Sheet.NONE }) { sheet = Sheet.MENU }
+        Sheet.NEWPIN -> PinDialog(newPin = true, onCancel = { sheet = Sheet.NONE }) { sheet = Sheet.MENU }
         Sheet.NONE -> {}
     }
 }
@@ -869,7 +876,7 @@ private fun TypeSheet() {
 }
 
 @Composable
-private fun MenuDialog(onClose: () -> Unit) {
+private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
         containerColor = K.Panel,
@@ -903,7 +910,97 @@ private fun MenuDialog(onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Tamam", style = T.bodyB.copy(color = K.Ink)) } },
         dismissButton = {
-            TextButton(onClick = { onClose(); Tv.forget() }) { Text("Başka televizyon", style = T.bodyB.copy(color = K.Red)) }
+            Row {
+                TextButton(onClick = onChangePin) { Text("Şifre", style = T.bodyB.copy(color = K.Soft)) }
+                TextButton(onClick = { onClose(); Tv.forget() }) { Text("Başka TV", style = T.bodyB.copy(color = K.Red)) }
+            }
         },
     )
+}
+
+/**
+ * Ayarlara giriş şifresi: 4 rakam. İlk seferde belirlenir (iki kez yazılır), sonra her girişte sorulur.
+ */
+@Composable
+private fun PinDialog(newPin: Boolean, onCancel: () -> Unit, onOk: () -> Unit) {
+    var entered by remember { mutableStateOf("") }
+    var first by remember { mutableStateOf<String?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var shake by remember { mutableIntStateOf(0) }
+    var wait by remember { mutableLongStateOf(Tv.pinWait()) }
+    LaunchedEffect(wait) { if (wait > 0) { delay(1000); wait = Tv.pinWait() } }
+    val dx by animateFloatAsState(if (shake % 2 == 1) 1f else 0f, spring(dampingRatio = 0.2f, stiffness = 2500f), label = "sh")
+
+    LaunchedEffect(entered) {
+        if (entered.length < 4) return@LaunchedEffect
+        delay(120)
+        if (newPin) {
+            val f = first
+            if (f == null) { first = entered; entered = ""; err = null }
+            else if (f == entered) { Tv.setPin(entered); Tv.say("Şifre kaydedildi"); onOk() }
+            else { first = null; entered = ""; err = "İki şifre aynı değil, baştan yaz"; shake++ }
+        } else {
+            if (Tv.checkPin(entered)) onOk()
+            else { entered = ""; wait = Tv.pinWait(); err = if (wait > 0) null else "Şifre yanlış"; shake++ }
+        }
+    }
+
+    Dialog(onDismissRequest = onCancel) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(K.Panel).padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(K.Dark), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Lock, null, tint = Color.White)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                when {
+                    !newPin -> "Ayarlar şifresi"
+                    first == null -> "4 haneli şifre belirle"
+                    else -> "Şifreyi tekrar yaz"
+                },
+                style = T.h,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                when {
+                    wait > 0 -> "Çok fazla yanlış deneme. ${(wait + 999) / 1000} sn bekle."
+                    err != null -> err!!
+                    newPin -> "Ayarlara girerken bu şifre sorulacak"
+                    else -> "Devam etmek için şifreni yaz"
+                },
+                style = T.small.copy(color = if (err != null || wait > 0) K.Red else K.Soft), textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.graphicsLayer { translationX = dx * 14.dp.toPx() }, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                repeat(4) { i ->
+                    Box(
+                        Modifier.size(16.dp).clip(CircleShape)
+                            .background(if (i < entered.length) K.Orange else K.KeyEdge),
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            val keys = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "sil"))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                keys.forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { k ->
+                            val m = Modifier.size(width = 72.dp, height = 56.dp)
+                            when (k) {
+                                "" -> Spacer(m)
+                                "sil" -> IconKey(Icons.Rounded.Backspace, "Sil", m) { entered = entered.dropLast(1) }
+                                else -> KeyCap(m, desc = k, onClick = {
+                                    if (wait == 0L && entered.length < 4) { entered += k; err = null }
+                                }) { Text(k, style = T.title.copy(fontSize = 24.sp)) }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onCancel) { Text("Vazgeç", style = T.bodyB.copy(color = K.Soft)) }
+        }
+    }
 }

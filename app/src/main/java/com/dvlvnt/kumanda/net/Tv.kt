@@ -90,6 +90,33 @@ object Tv {
     val name: String get() = p.getString("name", "Televizyon")!!
     val paired: Boolean get() = p.getString("key", null) != null
 
+    // ---------------- ayar şifresi ----------------
+    val hasPin: Boolean get() = p.getString("pin_h", null) != null
+
+    private fun hashPin(pin: String, salt: String) =
+        MessageDigest.getInstance("SHA-256").digest("$salt:$pin".toByteArray()).joinToString("") { "%02x".format(it) }
+
+    fun setPin(pin: String) {
+        val salt = java.util.UUID.randomUUID().toString()
+        p.edit().putString("pin_s", salt).putString("pin_h", hashPin(pin, salt)).putInt("pin_bad", 0).putLong("pin_lock", 0).apply()
+    }
+
+    /** Kalan bekleme süresi (ms); 0 ise denenebilir. */
+    fun pinWait(): Long = (p.getLong("pin_lock", 0) - System.currentTimeMillis()).coerceAtLeast(0)
+
+    fun checkPin(pin: String): Boolean {
+        if (pinWait() > 0) return false
+        val ok = hashPin(pin, p.getString("pin_s", "")!!) == p.getString("pin_h", null)
+        if (ok) p.edit().putInt("pin_bad", 0).apply()
+        else {
+            val bad = p.getInt("pin_bad", 0) + 1
+            // 5 yanlıştan sonra 30 sn, sonra her yanlışta katlanarak bekletir
+            val lock = if (bad >= 5) 30_000L shl (bad - 5).coerceAtMost(5) else 0L
+            p.edit().putInt("pin_bad", bad).putLong("pin_lock", if (lock > 0) System.currentTimeMillis() + lock else 0).apply()
+        }
+        return ok
+    }
+
     /** Açılış ekranı: 0 Dokunmatik, 1 Yön tuşları, 2 Rakamlar ve kanal, 3 Uygulamalar. */
     var start: Int
         get() = p.getInt("start", 2)
@@ -134,8 +161,11 @@ object Tv {
 
     fun forget() {
         close()
-        val st = start
-        p.edit().clear().putInt("start", st).apply()
+        val keep = p.all.filterKeys { it == "start" || it.startsWith("pin_") }
+        p.edit().clear().apply()
+        p.edit().apply {
+            keep.forEach { (k, v) -> when (v) { is Int -> putInt(k, v); is Long -> putLong(k, v); is String -> putString(k, v) } }
+        }.apply()
         state.value = St.IDLE
     }
 
