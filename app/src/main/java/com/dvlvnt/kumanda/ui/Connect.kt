@@ -2,6 +2,10 @@ package com.dvlvnt.kumanda.ui
 
 import com.dvlvnt.kumanda.L
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -89,7 +93,7 @@ fun Connect() {
                 Text(L("Televizyona bak", "Look at the TV", "Spójrz na telewizor"), style = T.title)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    L("Ekranda bir bağlantı isteği çıktı. Normal kumandanla “Kabul et”i seç. Bu bir kereye mahsus, sonra hep hatırlar.", "A connection request appeared on the TV. Choose “Accept” with your normal remote. This is only needed once.", "Na ekranie pojawiła się prośba o połączenie. Wybierz „Akceptuj” zwykłym pilotem. Trzeba to zrobić tylko raz."),
+                    L("Normal kumandanla “Kabul et”i seç. Bu bir kereye mahsus, sonra hep hatırlar.", "Choose “Accept” with your normal remote. This is only needed once.", "Wybierz „Akceptuj” zwykłym pilotem. Trzeba to zrobić tylko raz."),
                     style = T.body.copy(color = K.Soft),
                 )
                 return@Column
@@ -175,6 +179,7 @@ fun Connect() {
 /** Çizgi bir televizyon; arama sırasında ekranında dalgalar, onay beklerken yanıp sönen bir kutu. */
 @Composable
 private fun TvArt(state: St) {
+    if (state == St.PROMPT) { PromptArt(); return }
     val t by rememberInfiniteTransition(label = "tv").animateFloat(0f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Restart), label = "w")
     Canvas(Modifier.fillMaxWidth().height(150.dp)) {
         val w = size.width * 0.62f
@@ -183,21 +188,91 @@ private fun TvArt(state: St) {
         val top = 6.dp.toPx()
         drawRoundRect(K.Dark, Offset(left, top), Size(w, h), CornerRadius(14.dp.toPx()))
         drawRoundRect(K.Pad, Offset(left + 8.dp.toPx(), top + 8.dp.toPx()), Size(w - 16.dp.toPx(), h - 16.dp.toPx()), CornerRadius(8.dp.toPx()))
-        // ayak
         drawRoundRect(K.Dark, Offset(size.width / 2 - 40.dp.toPx(), top + h + 6.dp.toPx()), Size(80.dp.toPx(), 6.dp.toPx()), CornerRadius(3.dp.toPx()))
         val cx = size.width / 2
         val cy = top + h / 2
-        when (state) {
-            St.PROMPT -> {
-                val a = if (t < 0.5f) 1f else 0.45f
-                drawRoundRect(K.Panel.copy(alpha = a), Offset(cx - 60.dp.toPx(), cy - 22.dp.toPx()), Size(120.dp.toPx(), 44.dp.toPx()), CornerRadius(8.dp.toPx()))
-                drawRoundRect(K.Orange.copy(alpha = a), Offset(cx - 30.dp.toPx(), cy + 4.dp.toPx()), Size(60.dp.toPx(), 12.dp.toPx()), CornerRadius(6.dp.toPx()))
-            }
-            else -> for (i in 0..2) {
-                val ph = (t + i / 3f) % 1f
-                drawCircle(K.Orange.copy(alpha = (1f - ph) * 0.8f), radius = 8.dp.toPx() + ph * 40.dp.toPx(), center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
-            }
+        for (i in 0..2) {
+            val ph = (t + i / 3f) % 1f
+            drawCircle(K.Orange.copy(alpha = (1f - ph) * 0.8f), radius = 8.dp.toPx() + ph * 40.dp.toPx(), center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
         }
+    }
+}
+
+/**
+ * Onay ekranı canlandırması: televizyonda onay penceresi, yanında normal kumanda.
+ * Sağ ok → seçim "Kabul et"e kayar → OK basılır → yeşil tik. Döngü halinde tekrarlar.
+ */
+@Composable
+private fun PromptArt() {
+    val ms by rememberInfiniteTransition(label = "p").animateFloat(0f, 4800f, infiniteRepeatable(tween(4800, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    val tm = rememberTextMeasurer()
+    val q = L("Bağlanmaya izin verilsin mi?", "Allow this connection?", "Zezwolić na połączenie?")
+    val no = L("Reddet", "Decline", "Odrzuć")
+    val yes = L("Kabul et", "Accept", "Akceptuj")
+    Canvas(Modifier.fillMaxWidth().height(200.dp)) {
+        val d = density
+        // zaman çizelgesi
+        val rightPress = ms in 900f..1150f
+        val focusYes = ms > 1050f
+        val okPress = ms in 2000f..2250f
+        val accepted = ms > 2200f
+        val fade = if (ms > 4300f) 1f - (ms - 4300f) / 500f else 1f
+
+        // televizyon
+        val w = size.width * 0.70f
+        val h = w * 0.56f
+        val left = size.width * 0.06f
+        val top = 6 * d
+        drawRoundRect(K.Dark, Offset(left, top), Size(w, h), CornerRadius(14 * d))
+        drawRoundRect(K.Pad, Offset(left + 8 * d, top + 8 * d), Size(w - 16 * d, h - 16 * d), CornerRadius(8 * d))
+        drawRoundRect(K.Dark, Offset(left + w / 2 - 36 * d, top + h + 6 * d), Size(72 * d, 6 * d), CornerRadius(3 * d))
+
+        // onay penceresi
+        val dw = w * 0.78f; val dh = h * 0.56f
+        val dx = left + (w - dw) / 2; val dy = top + (h - dh) / 2
+        drawRoundRect(K.Panel.copy(alpha = fade), Offset(dx, dy), Size(dw, dh), CornerRadius(8 * d))
+        val qt = tm.measure(q, T.key.copy(color = K.Ink.copy(alpha = fade), fontSize = 10.sp))
+        drawText(qt, topLeft = Offset(dx + (dw - qt.size.width) / 2, dy + 8 * d))
+        val bw = dw * 0.40f; val bh = dh * 0.30f
+        val by = dy + dh - bh - 8 * d
+        val noX = dx + dw * 0.07f
+        val yesX = dx + dw - bw - dw * 0.07f
+        fun button(x: Float, label: String, focused: Boolean, flash: Boolean) {
+            val bg = when { flash -> K.Orange; focused -> K.Dark; else -> K.KeyEdge.copy(alpha = 0.6f) }
+            drawRoundRect(bg.copy(alpha = bg.alpha * fade), Offset(x, by), Size(bw, bh), CornerRadius(6 * d))
+            val lt = tm.measure(label, T.key.copy(color = (if (focused || flash) Color.White else K.Ink).copy(alpha = fade), fontSize = 10.sp))
+            drawText(lt, topLeft = Offset(x + (bw - lt.size.width) / 2, by + (bh - lt.size.height) / 2))
+        }
+        button(noX, no, focused = !focusYes, flash = false)
+        button(yesX, yes, focused = focusYes, flash = okPress || (accepted && ms < 2600f))
+        if (accepted) {
+            val k = ((ms - 2200f) / 300f).coerceIn(0f, 1f) * fade
+            val c = Offset(dx + dw - 2 * d, dy + 2 * d)
+            drawCircle(K.Green.copy(alpha = k), 11 * d, c)
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(c.x - 5 * d, c.y); lineTo(c.x - 1.5f * d, c.y + 3.5f * d); lineTo(c.x + 5 * d, c.y - 4 * d)
+            }
+            drawPath(path, Color.White.copy(alpha = k), style = Stroke(2.4f * d, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+
+        // normal kumanda
+        val rw = 52 * d; val rh = 150 * d
+        val rx = size.width * 0.80f; val ry = 34 * d
+        drawRoundRect(K.Dark, Offset(rx, ry), Size(rw, rh), CornerRadius(24 * d))
+        val ccx = rx + rw / 2; val ccy = ry + 52 * d
+        drawCircle(Color(0xFF3A3C42), 20 * d, Offset(ccx, ccy))
+        // sağ ok
+        val arrow = androidx.compose.ui.graphics.Path().apply {
+            moveTo(ccx + 12 * d, ccy - 5 * d); lineTo(ccx + 18 * d, ccy); lineTo(ccx + 12 * d, ccy + 5 * d)
+        }
+        drawPath(arrow, if (rightPress) K.Orange else Color.White.copy(alpha = 0.6f), style = Stroke(2.4f * d, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        // OK tuşu
+        drawCircle(if (okPress) K.OrangeEdge else K.Orange, (if (okPress) 8.5f else 10f) * d, Offset(ccx, ccy))
+        // diğer tuşlar
+        for (i in 0..2) drawRoundRect(Color(0xFF3A3C42), Offset(rx + 12 * d, ry + 88 * d + i * 16 * d), Size(rw - 24 * d, 8 * d), CornerRadius(4 * d))
+        // basma halkası
+        if (rightPress) drawCircle(K.Orange.copy(alpha = 0.35f), 26 * d, Offset(ccx + 15 * d, ccy))
+        if (okPress) drawCircle(K.Orange.copy(alpha = 0.35f), 22 * d, Offset(ccx, ccy))
     }
 }
 

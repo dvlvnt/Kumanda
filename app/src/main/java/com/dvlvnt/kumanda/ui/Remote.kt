@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.LockOpen
@@ -187,11 +189,12 @@ fun Remote() {
     val ready = state == St.READY
     val locked by Idle.locked.collectAsState()
     var headerBottom by remember { mutableStateOf(0f) }
+    var aboutFrom by remember { mutableStateOf<Offset?>(null) }
 
     Box(Modifier.fillMaxSize().background(K.Body)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
             Box(Modifier.onGloballyPositioned { headerBottom = it.boundsInRoot().bottom }) {
-            Header(state, onMenu = { sheet = if (Tv.hasPin) Sheet.PIN else Sheet.NEWPIN }) {
+            Header(state, onMenu = { sheet = if (Tv.hasPin) Sheet.PIN else Sheet.NEWPIN }, onLogo = { aboutFrom = it }) {
                 if (ready) Tv.powerOff() else scope.launch { if (Tv.canWake) { Tv.say(L("Açılıyor…", "Turning on…", "Włączanie…")); Tv.wake(ctx) } else Tv.connect() }
             }
             }
@@ -223,6 +226,9 @@ fun Remote() {
         AnimatedVisibility(locked, enter = fadeIn(tween(250)), exit = fadeOut(tween(150))) {
             LockLayer(headerBottom)
         }
+
+        // Hakkında: televizyon simgesinden büyüyerek açılır
+        aboutFrom?.let { from -> AboutPopup(from) { aboutFrom = null } }
 
         // kısa bilgi
         val n = note
@@ -276,13 +282,18 @@ private fun Bottom(onDismiss: () -> Unit, drag: Boolean = true, content: @Compos
 }
 
 @Composable
-private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
+private fun Header(state: St, onMenu: () -> Unit, onLogo: (Offset) -> Unit = {}, onPower: () -> Unit) {
     val vol by Tv.volume.collectAsState()
     val muted by Tv.muted.collectAsState()
     val ch by Tv.channel.collectAsState()
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(K.Dark), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Tv, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        var logoAt by remember { mutableStateOf(Offset.Zero) }
+        Box(
+            Modifier.size(46.dp).onGloballyPositioned { logoAt = it.boundsInRoot().center }
+                .clip(RoundedCornerShape(14.dp)).background(K.Dark).clickable { onLogo(logoAt) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Tv, L("Hakkında", "About", "O aplikacji"), tint = Color.White, modifier = Modifier.size(24.dp))
             Box(Modifier.align(Alignment.BottomEnd).padding(5.dp)) {
                 Dot(if (state == St.READY) K.Green else if (state == St.FAIL) K.Red else K.Orange, 8.dp)
             }
@@ -1392,6 +1403,87 @@ private fun SlideToUnlock(shake: Int, onUnlock: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (k > 0.8f) Icons.Rounded.LockOpen else Icons.Rounded.Lock, L("Kilidi aç", "Unlock", "Odblokuj"), tint = Color.White, modifier = Modifier.size(26.dp))
+        }
+    }
+}
+
+/** Sol üstteki simgeden büyüyerek açılan, içeriği sırayla beliren Hakkında kartı. */
+@Composable
+private fun AboutPopup(from: Offset, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val ver = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "1.0" }
+    val p = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    var cardCenter by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(Unit) { p.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f)) }
+    fun close() {
+        if (closing) return
+        closing = true
+        scope.launch { p.animateTo(0f, tween(220)); onClose() }
+    }
+    BackHandler { close() }
+    val v = p.value
+    // içerik sırası: her öğe biraz gecikmeli belirir
+    fun step(i: Int) = ((v - 0.45f - i * 0.09f) / 0.35f).coerceIn(0f, 1f)
+
+    Box(
+        Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.42f * v.coerceIn(0f, 1f)))
+            .pointerInput(Unit) { detectTapGestures { close() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .onGloballyPositioned { cardCenter = it.boundsInRoot().center }
+                .graphicsLayer {
+                    val k = v.coerceIn(0f, 1.2f)
+                    scaleX = 0.12f + 0.88f * k; scaleY = 0.12f + 0.88f * k
+                    translationX = (from.x - cardCenter.x) * (1f - k).coerceAtLeast(0f)
+                    translationY = (from.y - cardCenter.y) * (1f - k).coerceAtLeast(0f)
+                    alpha = (v * 3f).coerceIn(0f, 1f)
+                }
+                .width(260.dp).clip(RoundedCornerShape(28.dp)).background(K.Panel)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(horizontal = 24.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            @Composable
+            fun Item(i: Int, content: @Composable () -> Unit) {
+                val k = step(i)
+                Box(Modifier.graphicsLayer { alpha = k; translationY = (1f - k) * 14.dp.toPx() }) { content() }
+            }
+            Item(0) {
+                Box(
+                    Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(K.Body).border(1.dp, K.KeyEdge, RoundedCornerShape(18.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Image(androidx.compose.ui.res.painterResource(com.dvlvnt.kumanda.R.drawable.ic_fg), null, Modifier.fillMaxSize()) }
+            }
+            Spacer(Modifier.height(10.dp))
+            Item(1) { Text("Kumanda", style = T.bodyB.copy(fontSize = 19.sp)) }
+            Spacer(Modifier.height(6.dp))
+            Item(2) {
+                Text(
+                    L("Sürüm $ver", "Version $ver", "Wersja $ver"), style = T.key.copy(color = K.Ink),
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(K.KeyEdge.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Item(3) { Box(Modifier.width(24.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(K.Orange)) }
+            Spacer(Modifier.height(8.dp))
+            Item(4) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(L("Geliştirici", "Developer", "Twórca"), style = T.small)
+                    Text("lvnt", style = T.bodyB.copy(fontSize = 17.sp, letterSpacing = 2.sp))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Item(5) {
+                Text(
+                    L("Tamam", "OK", "OK"), style = T.bodyB.copy(color = K.Orange),
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { close() }.padding(horizontal = 22.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }
