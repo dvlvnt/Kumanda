@@ -1187,14 +1187,9 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 MenuItem(L("Başka televizyona bağlan", "Connect to another TV", "Połącz z innym telewizorem"), danger = true) { confirmForget = true }
 
-                Section(L("Hakkında", "About", "O aplikacji"))
-                val ver = remember {
-                    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "1.0"
-                }
-                Text("Kumanda", style = T.bodyB)
-                Text(L("Sürüm $ver", "Version $ver", "Wersja $ver"), style = T.small)
-                Text(L("Geliştirici: lvnt", "Developer: lvnt", "Twórca: lvnt"), style = T.small)
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(28.dp))
+                About(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -1378,6 +1373,46 @@ private fun SlideToUnlock(shake: Int, onUnlock: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (k > 0.8f) Icons.Rounded.LockOpen else Icons.Rounded.Lock, L("Kilidi aç", "Unlock", "Odblokuj"), tint = Color.White, modifier = Modifier.size(26.dp))
+        }
+    }
+}
+
+/** Hakkında: simge, ad, sürüm ve geliştirici; ortalı. compact = ilk kurulum ekranının altındaki küçük hâli. */
+@Composable
+fun About(modifier: Modifier = Modifier, compact: Boolean = false) {
+    val ctx = LocalContext.current
+    val ver = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "1.0" }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!compact) {
+            Text(L("Hakkında", "About", "O aplikacji"), style = T.small.copy(letterSpacing = 1.sp))
+            Spacer(Modifier.height(12.dp))
+        }
+        val icon = if (compact) 44.dp else 76.dp
+        Box(
+            Modifier.size(icon).clip(RoundedCornerShape(icon * 0.28f)).background(K.Body)
+                .border(1.dp, K.KeyEdge, RoundedCornerShape(icon * 0.28f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(androidx.compose.ui.res.painterResource(com.dvlvnt.kumanda.R.drawable.ic_fg), null, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+        Text("Kumanda", style = if (compact) T.bodyB else T.title.copy(fontSize = 22.sp))
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                L("Sürüm $ver", "Version $ver", "Wersja $ver"),
+                style = T.key.copy(color = K.Ink),
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(K.KeyEdge.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+        }
+        Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
+        Box(Modifier.width(28.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(K.Orange))
+        Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+        Text(L("Geliştirici", "Developer", "Twórca"), style = T.small)
+        Text("lvnt", style = T.h.copy(fontSize = if (compact) 16.sp else 20.sp, letterSpacing = 2.sp))
+        if (!compact) {
+            Spacer(Modifier.height(6.dp))
+            Text(L("LG webOS televizyonlar için", "For LG webOS TVs", "Dla telewizorów LG webOS"), style = T.small)
         }
     }
 }

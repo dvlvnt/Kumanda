@@ -166,6 +166,9 @@ fun Connect() {
                 }
             }
         }
+        Spacer(Modifier.height(36.dp))
+        About(Modifier.fillMaxWidth(), compact = true)
+        Spacer(Modifier.height(12.dp))
     }
 }
 
