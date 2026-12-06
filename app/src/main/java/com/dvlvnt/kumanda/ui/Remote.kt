@@ -130,6 +130,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.navigationBarsPadding
 import com.dvlvnt.kumanda.net.AppItem
 import com.dvlvnt.kumanda.net.Channel
 import com.dvlvnt.kumanda.net.Input
@@ -210,10 +213,23 @@ fun Remote() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Bottom(onDismiss: () -> Unit, drag: Boolean = true, content: @Composable () -> Unit) {
+    if (!drag) {
+        // listeyi kaydırırken yanlışlıkla kapanmasın: sürüklenmeyen pencere
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
+                Column(
+                    Modifier.fillMaxWidth().fillMaxHeight(0.82f)
+                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(K.Panel)
+                        .clickable(interactionSource = null, indication = null) {}
+                        .navigationBarsPadding().padding(top = 18.dp),
+                ) { content() }
+            }
+        }
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        sheetGesturesEnabled = drag,
         containerColor = K.Panel,
     ) { content() }
 }
@@ -558,7 +574,7 @@ private fun ChannelSheet(onClose: () -> Unit) {
         when {
             l == null -> Text("Yükleniyor…", style = T.small, modifier = Modifier.padding(vertical = 24.dp))
             l.isEmpty() -> Text("Kanal listesi alınamadı. Televizyonda yayın açık değilse (örneğin bir uygulama açıksa) liste boş gelebilir.", style = T.small, modifier = Modifier.padding(vertical = 24.dp))
-            else -> LazyColumn(Modifier.height(420.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(l.filter { q.isBlank() || it.name.contains(q, true) || it.number.startsWith(q) }, key = { it.id }) { c ->
                     val on = c.id == cur?.id
                     Row(
