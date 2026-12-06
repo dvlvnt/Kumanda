@@ -121,6 +121,14 @@ object Idle {
     }
     fun setKeep(c: Context, sec: Int) { prefs(c).edit().putInt("keepS2", sec).apply(); touch() }
 
+    // ---- dokunma kilidi ----
+    val locked = MutableStateFlow(false)
+    fun lockOn(c: Context) = prefs(c).getBoolean("tlock", true)
+    fun setLockOn(c: Context, v: Boolean) { prefs(c).edit().putBoolean("tlock", v).apply(); if (!v) locked.value = false; touch() }
+    fun lockSec(c: Context) = prefs(c).getInt("tlockS", 10)
+    fun setLockSec(c: Context, v: Int) { prefs(c).edit().putInt("tlockS", v).apply(); touch() }
+    fun unlock() { locked.value = false; touch() }
+
     /** Kararma (bekleme ekranı) açık mı; varsayılan kapalı. */
     fun dimOn(c: Context) = prefs(c).getBoolean("dim", false)
     fun setDim(c: Context, v: Boolean) { prefs(c).edit().putBoolean("dim", v).apply(); touch() }

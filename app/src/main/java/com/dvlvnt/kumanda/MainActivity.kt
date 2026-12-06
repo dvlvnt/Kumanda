@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
                 // süre doldu: izin varsa ekranı beklemeden kapat
                 if (wasAwake && !awake && keep > 0 && isResumedNow()) Idle.screenOff(this@MainActivity)
                 wasAwake = awake
+                // dokunma kilidi
+                if (Idle.lockOn(this@MainActivity) && !Idle.locked.value && idle > Idle.lockSec(this@MainActivity) * 1000L) Idle.locked.value = true
                 if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val want = if (dim) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE

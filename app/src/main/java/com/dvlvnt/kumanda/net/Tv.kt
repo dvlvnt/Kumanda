@@ -70,6 +70,46 @@ object Tv {
 
     fun say(msg: String) { note.value = System.currentTimeMillis() to msg }
 
+    // ---------------- önceki yer (kanal ya da uygulama) ----------------
+    const val LIVE = "com.webos.app.livetv"
+    data class Place(val app: String, val ch: Channel?)
+    private var here: Place? = null
+    /** "Önceki" tuşunun döneceği yer. */
+    val previous = MutableStateFlow<Place?>(null)
+    private val ignore = setOf("", "com.webos.app.home", "com.webos.surfacemanager", "com.webos.app.homeconnect", "com.webos.app.voice")
+
+    private fun track() {
+        val app = foreground.value
+        if (app in ignore || app.contains("launcher", true)) return
+        val now = if (app == LIVE) Place(LIVE, channel.value) else Place(app, null)
+        val cur = here
+        if (cur == null) { here = now; return }
+        if (cur.app == LIVE && now.app == LIVE) {
+            if (cur.ch == null || now.ch == null) { here = now; return } // kanal bilgisi henüz gelmedi
+            if (cur.ch.id == now.ch.id) return
+        } else if (cur.app == now.app) return
+        previous.value = cur
+        here = now
+    }
+
+    fun placeName(pl: Place?): String? = when {
+        pl == null -> null
+        pl.app == LIVE -> pl.ch?.let { listOf(it.number, it.name).filter { s -> s.isNotBlank() }.joinToString(" ") } ?: L("Televizyon", "TV", "Telewizja")
+        else -> apps.value.firstOrNull { it.id == pl.app }?.title ?: pl.app.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+    }
+
+    /** Bir önceki kanala ya da uygulamaya döner; tekrar basınca geri gelir. */
+    fun goPrevious() {
+        val pl = previous.value ?: run { say(L("Henüz önceki bir yer yok", "Nothing to go back to yet", "Nie ma jeszcze poprzedniego miejsca")); return }
+        say(L("Dönülüyor: ", "Back to: ", "Powrót do: ") + (placeName(pl) ?: ""))
+        scope.launch {
+            if (pl.app == LIVE) {
+                if (foreground.value != LIVE) { fire("ssap://system.launcher/launch", JSONObject().put("id", LIVE)); delay(900) }
+                pl.ch?.let { openChannel(it) }
+            } else fire("ssap://system.launcher/launch", JSONObject().put("id", pl.app))
+        }
+    }
+
     private lateinit var p: SharedPreferences
     private lateinit var pairing: String
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -321,10 +361,12 @@ object Tv {
         }
         subscribe("ssap://com.webos.applicationManager/getForegroundAppInfo") { pl ->
             foreground.value = pl.optString("appId")
+            track()
         }
         subscribe("ssap://tv/getCurrentChannel") { pl ->
             val id = pl.optString("channelId")
             channel.value = if (id.isBlank()) null else Channel(id, pl.optString("channelNumber"), pl.optString("channelName"))
+            track()
         }
         openPointer()
         ask("ssap://com.webos.service.connectionmanager/getinfo")?.let { r ->
@@ -338,7 +380,10 @@ object Tv {
         refreshChannel()
         val my = gen
         scope.launch {
-            while (my == gen && state.value == St.READY) { delay(15_000); refreshChannel() }
+            while (my == gen && state.value == St.READY) {
+                delay(15_000); refreshChannel()
+                ask("ssap://com.webos.applicationManager/getForegroundAppInfo")?.optString("appId")?.let { if (it.isNotBlank() && it != foreground.value) { foreground.value = it; track() } }
+            }
         }
     }
 
@@ -483,7 +528,7 @@ object Tv {
     suspend fun refreshChannel() {
         val r = ask("ssap://tv/getCurrentChannel") ?: return
         val id = r.optString("channelId")
-        if (id.isNotBlank()) channel.value = Channel(id, r.optString("channelNumber"), r.optString("channelName"))
+        if (id.isNotBlank()) { channel.value = Channel(id, r.optString("channelNumber"), r.optString("channelName")); track() }
     }
 
     private fun recheck() = scope.launch { delay(1200); refreshChannel(); delay(2500); refreshChannel() }
@@ -491,6 +536,7 @@ object Tv {
     fun openChannel(c: Channel) {
         fire("ssap://tv/openChannel", JSONObject().put("channelId", c.id))
         channel.value = c // hemen göster, sonra televizyondan doğrula
+        track()
         recheck()
     }
 

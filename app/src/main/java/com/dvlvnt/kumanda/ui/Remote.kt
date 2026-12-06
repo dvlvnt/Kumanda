@@ -5,6 +5,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.rounded.Lock
@@ -174,11 +184,15 @@ fun Remote() {
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     val scope = rememberCoroutineScope()
     val ready = state == St.READY
+    val locked by Idle.locked.collectAsState()
+    var headerBottom by remember { mutableStateOf(0f) }
 
     Box(Modifier.fillMaxSize().background(K.Body)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+            Box(Modifier.onGloballyPositioned { headerBottom = it.boundsInRoot().bottom }) {
             Header(state, onMenu = { sheet = if (Tv.hasPin) Sheet.PIN else Sheet.NEWPIN }) {
                 if (ready) Tv.powerOff() else scope.launch { if (Tv.canWake) { Tv.say(L("Açılıyor…", "Turning on…", "Włączanie…")); Tv.wake(ctx) } else Tv.connect() }
+            }
             }
 
             if (!ready) Banner(state)
@@ -199,6 +213,11 @@ fun Remote() {
             Spacer(Modifier.height(12.dp))
             Dock(muted, vol, onType = { sheet = Sheet.TYPE })
             Spacer(Modifier.height(8.dp))
+        }
+
+        // dokunma kilidi: üst bilgi görünür kalır, tuşlar soluklaşır, açmak için kaydırılır
+        AnimatedVisibility(locked, enter = fadeIn(tween(250)), exit = fadeOut(tween(150))) {
+            LockLayer(headerBottom)
         }
 
         // kısa bilgi
@@ -283,7 +302,6 @@ private fun Header(state: St, onMenu: () -> Unit, onPower: () -> Unit) {
                 Text(
                     when (state) {
                         St.READY -> listOfNotNull(
-                            if (c != null) Tv.name else null,
                             if (vol >= 0) (if (muted) L("Ses kapalı", "Muted", "Wyciszony") else L("Ses $vol", "Volume $vol", "Głośność $vol")) else null,
                         ).joinToString("  ·  ").ifBlank { L("Bağlı", "Connected", "Połączono") }
                         St.FAIL -> L("Bağlı değil", "Not connected", "Brak połączenia")
@@ -343,10 +361,15 @@ private fun Tabs(sel: Int, onSel: (Int) -> Unit) {
 @Composable
 private fun Dock(muted: Boolean, vol: Int, onType: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WideKey(Icons.AutoMirrored.Rounded.ArrowBack, L("Geri", "Back", "Wstecz"), Modifier.weight(1f).fillMaxHeight()) { Tv.button("BACK") }
-            WideKey(Icons.Rounded.Home, L("Ana", "Home", "Start"), Modifier.weight(1f).fillMaxHeight()) { Tv.button("HOME") }
-            WideKey(Icons.Rounded.Keyboard, L("Yaz", "Type", "Pisz"), Modifier.weight(1f).fillMaxHeight(), onClick = onType)
+        val prev by Tv.previous.collectAsState()
+        Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconKey(Icons.AutoMirrored.Rounded.ArrowBack, L("Geri", "Back", "Wstecz"), Modifier.weight(1f).fillMaxHeight(), label = L("Geri", "Back", "Wstecz")) { Tv.button("BACK") }
+            IconKey(Icons.Rounded.Home, L("Ana ekran", "Home", "Start"), Modifier.weight(1f).fillMaxHeight(), label = L("Ana", "Home", "Start")) { Tv.button("HOME") }
+            IconKey(
+                Icons.Rounded.SwapHoriz, L("Önceki kanal ya da uygulama", "Previous channel or app", "Poprzedni kanał lub aplikacja"),
+                Modifier.weight(1f).fillMaxHeight(), tone = if (prev != null) Tone.DARK else Tone.LIGHT, label = L("Önceki", "Last", "Poprz."),
+            ) { Tv.goPrevious() }
+            IconKey(Icons.Rounded.Keyboard, L("Yaz", "Type", "Pisz"), Modifier.weight(1f).fillMaxHeight(), label = L("Yaz", "Type", "Pisz"), onClick = onType)
         }
         VolumePill(Modifier.fillMaxWidth().height(68.dp), muted, vol)
     }
@@ -998,6 +1021,8 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
     var keep by remember { mutableIntStateOf(Idle.keep(ctx)) }
     var customKeep by remember { mutableStateOf(false) }
     var dimOn by remember { mutableStateOf(Idle.dimOn(ctx)) }
+    var lockOn by remember { mutableStateOf(Idle.lockOn(ctx)) }
+    var lockSec by remember { mutableIntStateOf(Idle.lockSec(ctx)) }
     var st by remember { mutableIntStateOf(Tv.start) }
     var tick by remember { mutableIntStateOf(0) }
     val owner = remember(tick) { Kiosk.owner(ctx) }
@@ -1019,6 +1044,19 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, L("Kapat", "Close", "Zamknij"), tint = K.Ink) }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 8.dp)) {
+
+                Section(L("Dokunma kilidi", "Touch lock", "Blokada dotyku"))
+                ToggleRow(
+                    L("Kullanılmayınca tuşları kilitle", "Lock the buttons when idle", "Blokuj przyciski, gdy nieużywane"),
+                    L("Eline alırken yanlışlıkla bir tuşa basılmaz. Açmak için alttaki çubuğu kaydırırsın. Telefonun ses tuşları kilitliyken de çalışır.", "No accidental presses when you pick it up. Slide the bar to unlock. The phone's volume keys still work while locked.", "Brak przypadkowych naciśnięć przy podnoszeniu. Przesuń pasek, aby odblokować. Przyciski głośności działają także po zablokowaniu."),
+                    lockOn,
+                ) { v -> lockOn = v; Idle.setLockOn(ctx, v) }
+                if (lockOn) {
+                    Spacer(Modifier.height(8.dp))
+                    Chips(listOf(5 to Idle.label(5), 10 to Idle.label(10), 20 to Idle.label(20), 30 to Idle.label(30), 60 to Idle.label(60), 120 to Idle.label(120)), lockSec) {
+                        lockSec = it; Idle.setLockSec(ctx, it)
+                    }
+                }
 
                 Section(L("Ekran açık kalsın", "Keep screen on", "Ekran włączony"))
                 Text(L("Dokunulmadan seçtiğin süre boyunca ekran açık kalır, süre dolunca kapanır.", "Keeps the screen on for the chosen time without touching, then turns it off.", "Ekran pozostaje włączony przez wybrany czas bez dotykania, potem się wyłącza."), style = T.small)
@@ -1246,6 +1284,84 @@ private fun Step(done: Boolean, title: String, sub: String, onMark: (() -> Unit)
             Text(sub, style = T.small)
             if (warn != null) Text(warn, style = T.small.copy(color = K.Red))
             else if (onMark != null && !done) Text(L("Yaptıktan sonra soldaki daireye dokun", "When done, tap the circle on the left", "Gdy skończysz, dotknij kółka po lewej"), style = T.small.copy(color = K.Orange))
+        }
+    }
+}
+
+@Composable
+private fun LockLayer(headerBottom: Float) {
+    val density = LocalDensity.current
+    var shake by remember { mutableIntStateOf(0) }
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            // kilitliyken dokunuşlar hiçbir tuşa ulaşmaz
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false).consume()
+                shake++
+                do { val e = awaitPointerEvent(); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+            }
+        },
+    ) {
+        Box(
+            Modifier.fillMaxSize().padding(top = with(density) { headerBottom.toDp() })
+                .background(K.Body.copy(alpha = 0.72f)),
+        )
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                L("Kumanda kilitli · ses tuşları çalışır", "Remote locked · volume keys still work", "Pilot zablokowany · przyciski głośności działają"),
+                style = T.small.copy(color = K.Ink),
+            )
+            Spacer(Modifier.height(10.dp))
+            SlideToUnlock(shake) { Idle.unlock() }
+        }
+    }
+}
+
+@Composable
+private fun SlideToUnlock(shake: Int, onUnlock: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val x = remember { Animatable(0f) }
+    val nudge = remember { Animatable(0f) }
+    LaunchedEffect(shake) {
+        if (shake > 0) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            nudge.snapTo(0f); nudge.animateTo(1f, tween(140)); nudge.animateTo(-1f, tween(140)); nudge.animateTo(0f, tween(140))
+        }
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(68.dp).graphicsLayer { translationX = nudge.value * 10.dp.toPx() }
+            .clip(RoundedCornerShape(34.dp)).background(K.Dark),
+    ) {
+        val thumb = 60.dp
+        val maxPx = with(LocalDensity.current) { (maxWidth - thumb - 8.dp).toPx() }
+        val k = if (maxPx > 0) (x.value / maxPx).coerceIn(0f, 1f) else 0f
+        Text(
+            L("Açmak için kaydır  →", "Slide to unlock  →", "Przesuń, aby odblokować  →"),
+            style = T.bodyB.copy(color = Color.White.copy(alpha = 0.75f * (1f - k))),
+            modifier = Modifier.align(Alignment.Center).padding(start = 40.dp),
+        )
+        Box(
+            Modifier.padding(4.dp).offset { IntOffset(x.value.roundToInt(), 0) }.size(thumb).clip(CircleShape).background(K.Orange)
+                .pointerInput(maxPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            scope.launch {
+                                if (x.value > maxPx * 0.8f) {
+                                    x.animateTo(maxPx, tween(120)); haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onUnlock(); x.snapTo(0f)
+                                } else x.animateTo(0f, spring(dampingRatio = 0.6f))
+                            }
+                        },
+                        onDragCancel = { scope.launch { x.animateTo(0f) } },
+                    ) { ch, d -> ch.consume(); scope.launch { x.snapTo((x.value + d).coerceIn(0f, maxPx)) } }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (k > 0.8f) Icons.Rounded.LockOpen else Icons.Rounded.Lock, L("Kilidi aç", "Unlock", "Odblokuj"), tint = Color.White, modifier = Modifier.size(26.dp))
         }
     }
 }
