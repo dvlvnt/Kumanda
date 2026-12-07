@@ -34,6 +34,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -123,9 +135,13 @@ fun KeyCap(
             .graphicsLayer { translationY = push * depth.toPx() }
             .clip(shape)
             .background(face)
-            .clickable(src, null, role = Role.Button, onClickLabel = desc) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
-            },
+            .then(
+                if (repeat) Modifier.holdRepeat(src) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }
+                    .semantics { role = Role.Button; onClick(desc) { onClick(); true } }
+                else Modifier.clickable(src, null, role = Role.Button, onClickLabel = desc) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
+                }
+            ),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -138,9 +154,10 @@ fun IconKey(
     tone: Tone = Tone.LIGHT,
     label: String? = null,
     shape: Shape = RoundedCornerShape(18.dp),
+    repeat: Boolean = false,
     onClick: () -> Unit,
 ) {
-    KeyCap(modifier, tone, shape, desc, onClick = onClick) {
+    KeyCap(modifier, tone, shape, desc, repeat = repeat, onClick = onClick) {
         val tint = when (tone) { Tone.LIGHT -> K.Ink; else -> Color.White }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, desc, tint = tint, modifier = Modifier.size(24.dp))
@@ -154,3 +171,28 @@ fun IconKey(
 
 @Composable
 fun Dot(color: Color, size: Dp = 8.dp) = Box(Modifier.size(size).clip(CircleShape).background(color))
+
+/**
+ * Basılı tutunca tekrar eder: dokununca bir kez, [first] ms sonra her [every] ms'de bir daha.
+ * Parmak kalkınca ya da kayınca durur.
+ */
+@Composable
+fun Modifier.holdRepeat(src: MutableInteractionSource? = null, first: Long = 400, every: Long = 110, onTick: () -> Unit): Modifier {
+    val tick by rememberUpdatedState(onTick)
+    return pointerInput(first, every) {
+        coroutineScope {
+            val scope = this
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                val press = PressInteraction.Press(down.position)
+                src?.let { s -> scope.launch { s.emit(press) } }
+                tick()
+                val job = scope.launch { delay(first); while (true) { tick(); delay(every) } }
+                waitForUpOrCancellation()
+                job.cancel()
+                src?.let { s -> scope.launch { s.emit(PressInteraction.Release(press)) } }
+            }
+        }
+    }
+}

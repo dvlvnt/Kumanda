@@ -143,6 +143,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -422,7 +424,7 @@ private fun WideKey(icon: ImageVector, label: String, modifier: Modifier, onClic
 @Composable
 private fun VolumePill(modifier: Modifier, muted: Boolean, vol: Int) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = L("Sesi kıs", "Volume down", "Ciszej"), onClick = { Tv.volDown() }) {
+        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = L("Sesi kıs", "Volume down", "Ciszej"), repeat = true, onClick = { Tv.volDown() }) {
             Icon(Icons.Rounded.Remove, L("Sesi kıs", "Volume down", "Ciszej"), tint = Color.White, modifier = Modifier.size(34.dp))
         }
         KeyCap(
@@ -446,7 +448,7 @@ private fun VolumePill(modifier: Modifier, muted: Boolean, vol: Int) {
                 if (!muted && vol >= 0) Text("$vol", style = T.key.copy(color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp))
             }
         }
-        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = L("Sesi aç", "Volume up", "Głośniej"), onClick = { Tv.volUp() }) {
+        KeyCap(Modifier.weight(1f).fillMaxHeight(), tone = Tone.DARK, shape = RoundedCornerShape(20.dp), desc = L("Sesi aç", "Volume up", "Głośniej"), repeat = true, onClick = { Tv.volUp() }) {
             Icon(Icons.Rounded.Add, L("Sesi aç", "Volume up", "Głośniej"), tint = Color.White, modifier = Modifier.size(34.dp))
         }
     }
@@ -533,10 +535,10 @@ private fun TouchTab() {
 @Composable
 private fun MediaRow() {
     Row(Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconKey(Icons.Rounded.FastRewind, L("Geri sar", "Rewind", "Przewiń do tyłu"), Modifier.weight(1f).fillMaxHeight()) { Tv.rewind() }
+        IconKey(Icons.Rounded.FastRewind, L("Geri sar", "Rewind", "Przewiń do tyłu"), Modifier.weight(1f).fillMaxHeight(), repeat = true) { Tv.rewind() }
         IconKey(Icons.Rounded.PlayArrow, L("Oynat", "Play", "Odtwórz"), Modifier.weight(1f).fillMaxHeight()) { Tv.play() }
         IconKey(Icons.Rounded.Pause, L("Duraklat", "Pause", "Pauza"), Modifier.weight(1f).fillMaxHeight()) { Tv.pause() }
-        IconKey(Icons.Rounded.FastForward, L("İleri sar", "Fast forward", "Przewiń do przodu"), Modifier.weight(1f).fillMaxHeight()) { Tv.forward() }
+        IconKey(Icons.Rounded.FastForward, L("İleri sar", "Fast forward", "Przewiń do przodu"), Modifier.weight(1f).fillMaxHeight(), repeat = true) { Tv.forward() }
     }
 }
 
@@ -609,7 +611,17 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
 @Composable
 private fun ChannelRocker(modifier: Modifier, shown: String, typing: Boolean) {
     Column(modifier.clip(RoundedCornerShape(22.dp)).background(K.Dark)) {
-        Box(Modifier.weight(1f).fillMaxWidth().clickable { Tv.chUp() }, contentAlignment = Alignment.Center) {
+        val haptic = LocalHapticFeedback.current
+        val upSrc = remember { MutableInteractionSource() }
+        val downSrc = remember { MutableInteractionSource() }
+        val upOn by upSrc.collectIsPressedAsState()
+        val downOn by downSrc.collectIsPressedAsState()
+        // kanal değişmesi zaman aldığı için basılı tutunca daha yavaş tekrar eder
+        Box(
+            Modifier.weight(1f).fillMaxWidth().background(if (upOn) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                .holdRepeat(upSrc, first = 500, every = 450) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); Tv.chUp() },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(Icons.Rounded.KeyboardArrowUp, L("Kanal yukarı", "Channel up", "Kanał w górę"), tint = Color.White, modifier = Modifier.size(36.dp))
         }
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -620,7 +632,11 @@ private fun ChannelRocker(modifier: Modifier, shown: String, typing: Boolean) {
                 maxLines = 1,
             )
         }
-        Box(Modifier.weight(1f).fillMaxWidth().clickable { Tv.chDown() }, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().background(if (downOn) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                .holdRepeat(downSrc, first = 500, every = 450) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); Tv.chDown() },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(Icons.Rounded.KeyboardArrowDown, L("Kanal aşağı", "Channel down", "Kanał w dół"), tint = Color.White, modifier = Modifier.size(36.dp))
         }
     }
@@ -632,10 +648,10 @@ private fun DPad() {
         val d = minOf(maxWidth * 0.9f, maxHeight, 300.dp)
         Box(Modifier.size(d).clip(CircleShape).background(K.KeyEdge.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
             val k = d * 0.26f
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowUp, L("Yukarı", "Up", "Góra"), Modifier.size(k), shape = CircleShape) { Tv.button("UP") } }
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { IconKey(Icons.Rounded.KeyboardArrowDown, L("Aşağı", "Down", "Dół"), Modifier.size(k), shape = CircleShape) { Tv.button("DOWN") } }
-            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowLeft, L("Sol", "Left", "Lewo"), Modifier.size(k), shape = CircleShape) { Tv.button("LEFT") } }
-            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowRight, L("Sağ", "Right", "Prawo"), Modifier.size(k), shape = CircleShape) { Tv.button("RIGHT") } }
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowUp, L("Yukarı", "Up", "Góra"), Modifier.size(k), shape = CircleShape, repeat = true) { Tv.button("UP") } }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { IconKey(Icons.Rounded.KeyboardArrowDown, L("Aşağı", "Down", "Dół"), Modifier.size(k), shape = CircleShape, repeat = true) { Tv.button("DOWN") } }
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowLeft, L("Sol", "Left", "Lewo"), Modifier.size(k), shape = CircleShape, repeat = true) { Tv.button("LEFT") } }
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { IconKey(Icons.Rounded.KeyboardArrowRight, L("Sağ", "Right", "Prawo"), Modifier.size(k), shape = CircleShape, repeat = true) { Tv.button("RIGHT") } }
             KeyCap(Modifier.size(d * 0.34f), tone = Tone.ORANGE, shape = CircleShape, desc = L("Tamam", "OK", "OK"), onClick = { Tv.button("ENTER") }) {
                 Text("OK", style = T.h.copy(color = Color.White, fontSize = 20.sp))
             }
