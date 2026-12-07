@@ -71,6 +71,11 @@ class MainActivity : ComponentActivity() {
             var wasAwake = true
             while (true) {
                 delay(500)
+                // klavye açıkken yazı yazılıyor demektir: dokunmalar klavyeye gittiği için burada sayılmaz,
+                // o yüzden klavye açık olduğu sürece kilit/karartma/ekran kapatma beklesin
+                val ime = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
+                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+                if (ime) Idle.touch()
                 val keep = Idle.keep(this@MainActivity)
                 val idle = System.currentTimeMillis() - Idle.last.value
                 val awake = keep != 0 && (keep < 0 || idle < keep * 1000L)
