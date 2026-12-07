@@ -164,7 +164,9 @@ object Tv {
         get() = p.getInt("start", 2)
         set(v) = p.edit().putInt("start", v).apply()
 
+    private var appCtx: Context? = null
     fun init(c: Context) {
+        appCtx = c.applicationContext
         if (::p.isInitialized) return
         p = c.getSharedPreferences("tv", Context.MODE_PRIVATE)
         pairing = c.assets.open("pairing.json").bufferedReader().use { it.readText() }
@@ -278,15 +280,28 @@ object Tv {
         retry?.cancel()
         retry = scope.launch {
             var wait = 1500L
+            var tries = 0
             while (true) {
                 delay(wait)
                 if (state.value == St.READY || !visible) return@launch
+                // modem televizyona yeni adres vermiş olabilir: ağda arayıp adresi güncelle (eşleşme korunur)
+                if (tries++ % 3 == 2) relocate()
                 connect()
                 delay(4000)
                 if (state.value == St.READY) return@launch
                 wait = (wait * 2).coerceAtMost(10_000)
             }
         }
+    }
+
+    /** Televizyonun adresi değiştiyse ağda bulup yeni adresi kaydeder. Eşleşme anahtarı silinmez. */
+    private suspend fun relocate() {
+        val c = appCtx ?: return
+        val found = runCatching { discover(c) }.getOrDefault(emptyList())
+        if (found.isEmpty() || found.any { it.ip == ip }) return
+        val name = p.getString("name", null)
+        val tv = found.firstOrNull { it.name == name } ?: found.singleOrNull() ?: return
+        p.edit().putString("ip", tv.ip).apply()
     }
 
     /** Ekran açılınca: bağlı görünüyorsa gerçekten bağlı mı diye bakar, değilse hemen yeniden bağlanır. */
