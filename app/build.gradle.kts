@@ -14,6 +14,23 @@ android {
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 2
         versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1"
     }
+    signingConfigs {
+        getByName("debug") {
+            val ksPath = System.getenv("KUMANDA_KS")
+            val ksPass = System.getenv("KUMANDA_KS_PASS")
+            if (!ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = "kumanda"
+                keyPassword = ksPass
+            } else {
+                storeFile = rootProject.file("keystore/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

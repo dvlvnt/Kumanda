@@ -125,6 +125,8 @@ fun UpdatePrompt() {
                             modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                             color = K.Orange,
                             trackColor = K.KeyEdge.copy(alpha = 0.5f),
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
                         )
                         Spacer(Modifier.height(6.dp))
                         Text("%${(s.progress * 100).toInt()}", style = T.bodyB.copy(color = K.Orange))
@@ -133,6 +135,7 @@ fun UpdatePrompt() {
                             modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                             color = K.Orange,
                             trackColor = K.KeyEdge.copy(alpha = 0.5f),
+                            gapSize = 0.dp,
                         )
                     }
                 }
