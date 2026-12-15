@@ -42,6 +42,17 @@ enum class St { IDLE, CONNECTING, PROMPT, READY, FAIL }
 enum class TvBrand { LG, BEKO }
 
 data class Found(val ip: String, val name: String, val brand: TvBrand = TvBrand.LG, val port: Int = 0)
+data class SavedTv(
+    val id: String,
+    val ip: String,
+    val name: String,
+    val brand: TvBrand = TvBrand.LG,
+    val port: Int = Beko.DEFAULT_PORT,
+    val key: String? = null,
+    val pin: String? = null,
+    val mac: String? = null,
+    val plain: Boolean = false,
+)
 data class AppItem(val id: String, val title: String, val icon: String?)
 data class Channel(val id: String, val number: String, val name: String)
 data class Input(val id: String, val label: String, val connected: Boolean)
@@ -70,6 +81,11 @@ object Tv {
     /** Ekranın üstünde kısa süre görünen bilgi. */
     val note = MutableStateFlow<Pair<Long, String>?>(null)
     val recent = MutableStateFlow<List<String>>(emptyList())
+    val saved = MutableStateFlow<List<SavedTv>>(emptyList())
+    val activeBrand = MutableStateFlow(TvBrand.LG)
+    val activeName = MutableStateFlow("")
+    val addingNew = MutableStateFlow(false)
+    val favorites = MutableStateFlow<List<Channel>>(emptyList())
 
     fun say(msg: String) { note.value = System.currentTimeMillis() to msg }
 
@@ -187,7 +203,140 @@ object Tv {
             val a = JSONArray(p.getString("apps", "[]"))
             apps.value = (0 until a.length()).map { a.getJSONObject(it) }.map { AppItem(it.getString("id"), it.getString("title"), it.optString("icon").ifBlank { null }) }
         }
+        loadSavedTvs()
+        activeBrand.value = brand
+        activeName.value = name
+        loadFavorites()
         scope.launch { apps.value.forEach { a -> a.icon?.let { icon(it) } } }
+    }
+
+    // ---------------- kayıtlı televizyonlar ----------------
+
+    private fun tvId(b: TvBrand, host: String) = "${b.name}:$host"
+
+    private fun loadSavedTvs() {
+        val list = runCatching {
+            val a = JSONArray(p.getString("saved_tvs", "[]"))
+            (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+                val b = if (o.optString("brand") == "BEKO") TvBrand.BEKO else TvBrand.LG
+                val host = o.getString("ip")
+                SavedTv(
+                    id = o.optString("id").ifBlank { tvId(b, host) },
+                    ip = host,
+                    name = o.optString("name").ifBlank { if (b == TvBrand.BEKO) "Beko TV" else "LG TV" },
+                    brand = b,
+                    port = o.optInt("port", Beko.DEFAULT_PORT),
+                    key = o.optString("key").ifBlank { null },
+                    pin = o.optString("pin").ifBlank { null },
+                    mac = o.optString("mac").ifBlank { null },
+                    plain = o.optBoolean("plain", false),
+                )
+            }
+        }.getOrDefault(emptyList())
+        if (list.isNotEmpty()) {
+            saved.value = list
+        } else if (ip != null) {
+            syncCurrentToSaved()
+        }
+    }
+
+    private fun persistSaved(list: List<SavedTv>) {
+        saved.value = list
+        val arr = JSONArray()
+        list.forEach { t ->
+            arr.put(
+                JSONObject()
+                    .put("id", t.id)
+                    .put("ip", t.ip)
+                    .put("name", t.name)
+                    .put("brand", t.brand.name)
+                    .put("port", t.port)
+                    .put("key", t.key ?: "")
+                    .put("pin", t.pin ?: "")
+                    .put("mac", t.mac ?: "")
+                    .put("plain", t.plain),
+            )
+        }
+        p.edit().putString("saved_tvs", arr.toString()).apply()
+    }
+
+    private fun syncCurrentToSaved() {
+        val host = ip ?: return
+        val cur = SavedTv(
+            id = tvId(brand, host),
+            ip = host,
+            name = name,
+            brand = brand,
+            port = port,
+            key = p.getString("key", null),
+            pin = p.getString("pin", null),
+            mac = p.getString("mac", null),
+            plain = p.getBoolean("plain", false),
+        )
+        val updated = saved.value.filterNot { it.id == cur.id || (it.ip == cur.ip && it.brand == cur.brand) } + cur
+        persistSaved(updated)
+    }
+
+    fun startAddTv() { addingNew.value = true }
+    fun cancelAddTv() { addingNew.value = false }
+
+    fun switchTo(tv: SavedTv) {
+        addingNew.value = false
+        p.edit()
+            .putString("ip", tv.ip)
+            .putString("name", tv.name)
+            .putString("brand", tv.brand.name)
+            .putInt("port", tv.port)
+            .putBoolean("plain", tv.plain)
+            .apply {
+                if (tv.key != null) putString("key", tv.key) else remove("key")
+                if (tv.pin != null) putString("pin", tv.pin) else remove("pin")
+                if (tv.mac != null) putString("mac", tv.mac) else remove("mac")
+            }
+            .apply()
+        activeBrand.value = tv.brand
+        activeName.value = tv.name
+        channelList.value = emptyList()
+        channelsAt = 0L
+        previous.value = null
+        here = null
+        loadFavorites()
+        connect()
+    }
+
+    fun removeSaved(id: String) {
+        val rem = saved.value.filterNot { it.id == id }
+        persistSaved(rem)
+        p.edit().remove("fav_$id").apply()
+        val curId = ip?.let { tvId(brand, it) }
+        if (id == curId) {
+            val next = rem.firstOrNull()
+            if (next != null) switchTo(next) else forget()
+        }
+    }
+
+    // ---------------- favori kanallar ----------------
+
+    private fun favKey(): String = "fav_${ip?.let { tvId(brand, it) } ?: "none"}"
+
+    private fun loadFavorites() {
+        favorites.value = runCatching {
+            val a = JSONArray(p.getString(favKey(), "[]"))
+            (0 until a.length()).map { a.getJSONObject(it) }
+                .map { Channel(it.getString("id"), it.getString("num"), it.getString("name")) }
+        }.getOrDefault(emptyList())
+    }
+
+    fun isFavorite(c: Channel): Boolean =
+        favorites.value.any { it.id == c.id || (c.number.isNotBlank() && it.number == c.number) }
+
+    fun toggleFavorite(c: Channel) {
+        val cur = favorites.value
+        val next = if (isFavorite(c)) cur.filterNot { it.id == c.id || (c.number.isNotBlank() && it.number == c.number) } else cur + c
+        favorites.value = next
+        val arr = JSONArray()
+        next.forEach { arr.put(JSONObject().put("id", it.id).put("num", it.number).put("name", it.name)) }
+        p.edit().putString(favKey(), arr.toString()).apply()
     }
 
     /** LG sertifikası ya da ilk görülen sertifika (sonra hep o) kabul edilir. */
@@ -222,16 +371,27 @@ object Tv {
 
     fun forget() {
         close()
-        val keep = p.all.filterKeys { it == "start" || it.startsWith("pin_") }
+        addingNew.value = false
+        val keep = p.all.filterKeys { it == "start" || it.startsWith("pin_") || it == "lang" }
         p.edit().clear().apply()
         p.edit().apply {
             keep.forEach { (k, v) -> when (v) { is Int -> putInt(k, v); is Long -> putLong(k, v); is String -> putString(k, v) } }
         }.apply()
+        saved.value = emptyList()
+        favorites.value = emptyList()
+        activeBrand.value = TvBrand.LG
+        activeName.value = ""
         state.value = St.IDLE
     }
 
     fun connect(target: Found? = null) {
         if (target != null) {
+            addingNew.value = false
+            val existing = saved.value.firstOrNull { it.ip == target.ip && it.brand == target.brand }
+            if (existing != null) {
+                switchTo(existing.copy(name = target.name))
+                return
+            }
             if (target.ip != ip || target.brand != brand) p.edit().remove("key").remove("pin").remove("mac").apply()
             p.edit()
                 .putString("ip", target.ip)
@@ -239,10 +399,13 @@ object Tv {
                 .putString("brand", target.brand.name)
                 .putInt("port", if (target.port > 0) target.port else Beko.DEFAULT_PORT)
                 .apply()
+            activeBrand.value = target.brand
+            activeName.value = target.name
             channelList.value = emptyList()
             channelsAt = 0L
             previous.value = null
             here = null
+            loadFavorites()
         }
         val host = ip ?: return
         close()
@@ -265,6 +428,7 @@ object Tv {
                 lost(my, null)
                 return@launch
             }
+            syncCurrentToSaved()
             volume.value = -1
             muted.value = false
             foreground.value = LIVE
@@ -396,6 +560,7 @@ object Tv {
             when (type) {
                 "registered" -> {
                     pl.optString("client-key").takeIf { it.isNotBlank() }?.let { p.edit().putString("key", it).apply() }
+                    syncCurrentToSaved()
                     state.value = St.READY
                     error.value = null
                     scope.launch { afterReady() }
@@ -463,7 +628,10 @@ object Tv {
             val mac = r.optJSONObject("wifiInfo")?.optString("macAddress")?.takeIf { it.isNotBlank() }
             val wired = r.optJSONObject("wiredInfo")?.optString("macAddress")?.takeIf { it.isNotBlank() }
             val all = listOfNotNull(wired, mac).joinToString(",")
-            if (all.isNotBlank()) p.edit().putString("mac", all).apply()
+            if (all.isNotBlank()) {
+                p.edit().putString("mac", all).apply()
+                syncCurrentToSaved()
+            }
         }
         loadApps()
         channels()

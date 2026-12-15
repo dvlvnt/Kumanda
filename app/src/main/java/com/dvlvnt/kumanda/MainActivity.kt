@@ -57,9 +57,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             KTheme {
                 val st by Tv.state.collectAsState()
+                val adding by Tv.addingNew.collectAsState()
                 val dim by Idle.dim.collectAsState()
-                // bir kez eşleşmişse hep kumanda ekranı; değilse arama ekranı
-                val remote = st == St.READY || (Tv.paired && st != St.PROMPT)
+                // bir kez eşleşmişse hep kumanda ekranı; yeni TV ekleniyorsa arama ekranı
+                val remote = !adding && (st == St.READY || (Tv.paired && st != St.PROMPT))
                 Box(Modifier.fillMaxSize()) {
                     AnimatedContent(remote, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "m") { r ->
                         if (r) Remote() else Connect()

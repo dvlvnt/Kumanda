@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -84,6 +85,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.FormatListNumbered
@@ -105,8 +107,11 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -169,16 +174,18 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import com.dvlvnt.kumanda.net.Channel
 import com.dvlvnt.kumanda.net.Input
+import com.dvlvnt.kumanda.net.SavedTv
 import com.dvlvnt.kumanda.net.St
 import com.dvlvnt.kumanda.net.Target
 import com.dvlvnt.kumanda.net.Tv
+import com.dvlvnt.kumanda.net.TvBrand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private enum class Sheet { NONE, TYPE, CHANNELS, INPUTS, MENU, PIN, NEWPIN }
+private enum class Sheet { NONE, TYPE, CHANNELS, INPUTS, TVS, MENU, PIN, NEWPIN }
 
 @Composable
 fun Remote() {
@@ -187,8 +194,9 @@ fun Remote() {
     val muted by Tv.muted.collectAsState()
     val vol by Tv.volume.collectAsState()
     val note by Tv.note.collectAsState()
-    val isBeko = Tv.isBeko
-    var tab by remember { mutableIntStateOf(if (isBeko) 1 else when (Tv.start) { 0 -> 0; 3 -> 2; else -> 1 }) }
+    val brand by Tv.activeBrand.collectAsState()
+    val isBeko = brand == TvBrand.BEKO
+    var tab by remember(isBeko) { mutableIntStateOf(if (isBeko) 1 else when (Tv.start) { 0 -> 0; 3 -> 2; else -> 1 }) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     val scope = rememberCoroutineScope()
     val ready = state == St.READY
@@ -199,10 +207,19 @@ fun Remote() {
     Box(Modifier.fillMaxSize().background(K.Body)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
             Box(Modifier.onGloballyPositioned { headerBottom = it.boundsInRoot().bottom }) {
-            Header(state, onMenu = { sheet = if (Tv.hasPin) Sheet.PIN else Sheet.NEWPIN }, onLogo = { aboutFrom = it }) {
+            Header(
+                state,
+                isBeko = isBeko,
+                onMenu = { sheet = if (Tv.hasPin) Sheet.PIN else Sheet.NEWPIN },
+                onSwitchTv = { sheet = Sheet.TVS },
+                onLogo = { aboutFrom = it },
+            ) {
                 if (ready) Tv.powerOff() else scope.launch { if (Tv.canWake) { Tv.say(L("Açılıyor…", "Turning on…", "Włączanie…")); Tv.wake(ctx) } else Tv.connect() }
             }
             }
+
+            // yeni sürüm varsa ana ekranda bildirim kartı (kullanıcı isterse günceller)
+            UpdateBanner()
 
             // kısa kopmalarda uyarı gösterme; birkaç saniye bağlanamazsa göster
             var showBanner by remember { mutableStateOf(false) }
@@ -261,7 +278,8 @@ fun Remote() {
         Sheet.TYPE -> Bottom({ sheet = Sheet.NONE }) { TypeSheet() }
         Sheet.CHANNELS -> Bottom({ sheet = Sheet.NONE }, drag = false) { ChannelSheet { sheet = Sheet.NONE } }
         Sheet.INPUTS -> Bottom({ sheet = Sheet.NONE }) { InputSheet { sheet = Sheet.NONE } }
-        Sheet.MENU -> MenuDialog(onChangePin = { sheet = Sheet.NEWPIN }) { sheet = Sheet.NONE }
+        Sheet.TVS -> Bottom({ sheet = Sheet.NONE }) { TvSwitcherSheet { sheet = Sheet.NONE } }
+        Sheet.MENU -> MenuDialog(onChangePin = { sheet = Sheet.NEWPIN }, onSwitchTv = { sheet = Sheet.TVS }) { sheet = Sheet.NONE }
         Sheet.PIN -> PinDialog(newPin = false, onCancel = { sheet = Sheet.NONE }) { sheet = Sheet.MENU }
         Sheet.NEWPIN -> PinDialog(newPin = true, onCancel = { sheet = Sheet.NONE }) { sheet = Sheet.MENU }
         Sheet.NONE -> {}
@@ -293,10 +311,14 @@ private fun Bottom(onDismiss: () -> Unit, drag: Boolean = true, content: @Compos
 }
 
 @Composable
-private fun Header(state: St, onMenu: () -> Unit, onLogo: (Offset) -> Unit = {}, onPower: () -> Unit) {
+private fun Header(state: St, isBeko: Boolean, onMenu: () -> Unit, onSwitchTv: () -> Unit, onLogo: (Offset) -> Unit = {}, onPower: () -> Unit) {
     val vol by Tv.volume.collectAsState()
     val muted by Tv.muted.collectAsState()
     val ch by Tv.channel.collectAsState()
+    val tvName by Tv.activeName.collectAsState()
+    val savedTvs by Tv.saved.collectAsState()
+    val upd by Updater.state.collectAsState()
+    val hasUpdate = upd is UpdateState.Available || upd is UpdateState.Ready
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         var logoAt by remember { mutableStateOf(Offset.Zero) }
         Box(
@@ -310,41 +332,52 @@ private fun Header(state: St, onMenu: () -> Unit, onLogo: (Offset) -> Unit = {},
             }
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onSwitchTv).padding(vertical = 2.dp),
+        ) {
             val c = ch
             val fg by Tv.foreground.collectAsState()
             val appsList by Tv.apps.collectAsState()
             val isHome = fg.isBlank() || fg == "com.webos.app.home" || fg.contains("launcher", true)
-            when {
-                // canlı yayın: kanal numarası turuncu kutuda, adı büyük
-                state == St.READY && fg == Tv.LIVE && c != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        c.number, style = T.h.copy(color = Color.White, fontSize = 17.sp),
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(K.Orange).padding(horizontal = 8.dp, vertical = 1.dp),
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(c.name.ifBlank { L("Kanal ${c.number}", "Channel ${c.number}", "Kanał ${c.number}") }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                state == St.READY && Tv.isBeko -> Text(Tv.name, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // bir uygulama açık: simgesi ve adı (Netflix, YouTube…)
-                state == St.READY && !isHome -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    val app = appsList.firstOrNull { it.id == fg }
-                    val bmp by produceState(app?.icon?.let { Tv.iconNow(it) }, app?.icon) { if (value == null) value = app?.icon?.let { Tv.icon(it) } }
-                    val b = bmp
-                    if (b != null) {
-                        Image(b.asImageBitmap(), null, Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)))
-                        Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f, fill = false)) {
+                    when {
+                        // canlı yayın: kanal numarası turuncu kutuda, adı büyük
+                        state == St.READY && fg == Tv.LIVE && c != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                c.number, style = T.h.copy(color = Color.White, fontSize = 17.sp),
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(K.Orange).padding(horizontal = 8.dp, vertical = 1.dp),
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(c.name.ifBlank { L("Kanal ${c.number}", "Channel ${c.number}", "Kanał ${c.number}") }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        state == St.READY && isBeko -> Text(tvName.ifBlank { Tv.name }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // bir uygulama açık: simgesi ve adı (Netflix, YouTube…)
+                        state == St.READY && !isHome -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            val app = appsList.firstOrNull { it.id == fg }
+                            val bmp by produceState(app?.icon?.let { Tv.iconNow(it) }, app?.icon) { if (value == null) value = app?.icon?.let { Tv.icon(it) } }
+                            val b = bmp
+                            if (b != null) {
+                                Image(b.asImageBitmap(), null, Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)))
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(Tv.placeName(Tv.Place(fg, null)) ?: fg, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        state == St.READY -> Text(L("Ana ekran", "Home screen", "Ekran główny"), style = T.h.copy(fontSize = 19.sp), maxLines = 1)
+                        else -> Text(tvName.ifBlank { Tv.name }, style = T.h, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(Tv.placeName(Tv.Place(fg, null)) ?: fg, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                state == St.READY -> Text(L("Ana ekran", "Home screen", "Ekran główny"), style = T.h.copy(fontSize = 19.sp), maxLines = 1)
-                else -> Text(Tv.name, style = T.h, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (savedTvs.size > 1) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Rounded.UnfoldMore, L("Televizyon değiştir", "Switch TV", "Zmień telewizor"), tint = K.Soft, modifier = Modifier.size(16.dp))
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when (state) {
                         St.READY -> listOfNotNull(
+                            if (savedTvs.size > 1) (if (isBeko) "Beko" else "LG") else null,
                             if (vol >= 0) (if (muted) L("Ses kapalı", "Muted", "Wyciszony") else L("Ses $vol", "Volume $vol", "Głośność $vol")) else null,
                         ).joinToString("  ·  ").ifBlank { L("Bağlı", "Connected", "Połączono") }
                         St.FAIL -> L("Bağlı değil", "Not connected", "Brak połączenia")
@@ -356,7 +389,14 @@ private fun Header(state: St, onMenu: () -> Unit, onLogo: (Offset) -> Unit = {},
                 PhoneBattery()
             }
         }
-        IconKey(Icons.Rounded.MoreHoriz, L("Ayarlar", "Settings", "Ustawienia"), Modifier.size(46.dp), shape = CircleShape, onClick = onMenu)
+        Box {
+            IconKey(Icons.Rounded.MoreHoriz, L("Ayarlar", "Settings", "Ustawienia"), Modifier.size(46.dp), shape = CircleShape, onClick = onMenu)
+            if (hasUpdate) {
+                Box(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
+                    Dot(K.Orange, 10.dp)
+                }
+            }
+        }
         Spacer(Modifier.width(10.dp))
         IconKey(Icons.Rounded.PowerSettingsNew, L("Güç", "Power", "Zasilanie"), Modifier.size(46.dp), tone = Tone.ORANGE, shape = CircleShape, onClick = onPower)
     }
@@ -405,19 +445,21 @@ private fun Tabs(sel: Int, onSel: (Int) -> Unit) {
 private fun Dock(muted: Boolean, vol: Int, onType: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val prev by Tv.previous.collectAsState()
+        val brand by Tv.activeBrand.collectAsState()
+        val isBeko = brand == TvBrand.BEKO
         Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconKey(Icons.AutoMirrored.Rounded.ArrowBack, L("Geri", "Back", "Wstecz"), Modifier.weight(1f).fillMaxHeight(), label = L("Geri", "Back", "Wstecz")) { Tv.button("BACK") }
             IconKey(
                 Icons.Rounded.Home,
-                if (Tv.isBeko) L("Menü", "Menu", "Menu") else L("Ana ekran", "Home", "Start"),
+                if (isBeko) L("Menü", "Menu", "Menu") else L("Ana ekran", "Home", "Start"),
                 Modifier.weight(1f).fillMaxHeight(),
-                label = if (Tv.isBeko) L("Menü", "Menu", "Menu") else L("Ana", "Home", "Start"),
-            ) { Tv.button(if (Tv.isBeko) "MENU" else "HOME") }
+                label = if (isBeko) L("Menü", "Menu", "Menu") else L("Ana", "Home", "Start"),
+            ) { Tv.button(if (isBeko) "MENU" else "HOME") }
             IconKey(
                 Icons.Rounded.SwapHoriz, L("Önceki kanal ya da uygulama", "Previous channel or app", "Poprzedni kanał lub aplikacja"),
                 Modifier.weight(1f).fillMaxHeight(), tone = if (prev != null) Tone.DARK else Tone.LIGHT, label = L("Önceki", "Last", "Poprz."),
             ) { Tv.goPrevious() }
-            if (Tv.isBeko) {
+            if (isBeko) {
                 IconKey(Icons.Rounded.Close, L("Çıkış", "Exit", "Wyjdź"), Modifier.weight(1f).fillMaxHeight(), label = L("Çıkış", "Exit", "Wyjdź")) { Tv.button("EXIT") }
             } else {
                 IconKey(Icons.Rounded.Keyboard, L("Yaz", "Type", "Pisz"), Modifier.weight(1f).fillMaxHeight(), label = L("Yaz", "Type", "Pisz"), onClick = onType)
@@ -568,6 +610,9 @@ private fun MediaRow() {
 @Composable
 private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
     val ch by Tv.channel.collectAsState()
+    val favs by Tv.favorites.collectAsState()
+    val brand by Tv.activeBrand.collectAsState()
+    val isBeko = brand == TvBrand.BEKO
     var typed by remember { mutableStateOf("") }
     var mode by remember { mutableIntStateOf(if (Tv.start == 1) 0 else 1) } // 0 yön tuşları, 1 rakamlar
     LaunchedEffect(typed) {
@@ -576,6 +621,30 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
 
     // sayfa kaymaz: her şey eldeki yüksekliğe sığacak şekilde ölçülür
     Column(Modifier.fillMaxSize()) {
+        if (favs.isNotEmpty()) {
+            LazyRow(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(favs, key = { it.id }) { f ->
+                    val on = ch?.id == f.id || (f.number.isNotBlank() && ch?.number == f.number)
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (on) K.Orange else K.Key)
+                            .clickable { Tv.openChannel(f) }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(f.number, style = T.key.copy(color = if (on) Color.White else K.Orange, fontSize = 12.sp))
+                        if (f.name.isNotBlank()) {
+                            Spacer(Modifier.width(5.dp))
+                            Text(f.name, style = T.key.copy(color = if (on) Color.White else K.Ink, fontSize = 12.sp), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(K.KeyEdge.copy(alpha = 0.35f)).padding(3.dp)) {
             listOf(L("Yön tuşları", "Arrows", "Strzałki"), L("Rakamlar ve kanal", "Numbers & channel", "Cyfry i kanał")).forEachIndexed { i, l ->
                 val on = mode == i
@@ -585,20 +654,51 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
                 ) { Text(l, style = T.key.copy(color = if (on) K.Ink else K.Soft, fontSize = 13.sp)) }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
         if (mode == 0) {
             Box(Modifier.weight(1f).fillMaxWidth()) { DPad() }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconKey(Icons.Rounded.Settings, L("Ayarlar", "Settings", "Ustawienia"), Modifier.weight(1f).fillMaxHeight(), label = L("Ayarlar", "Settings", "Ustawienia")) { Tv.button(if (Tv.isBeko) "TOOLS" else "MENU") }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().height(if (isBeko) 48.dp else 54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconKey(Icons.Rounded.Settings, L("Ayarlar", "Settings", "Ustawienia"), Modifier.weight(1f).fillMaxHeight(), label = L("Ayarlar", "Settings", "Ustawienia")) { Tv.button(if (isBeko) "TOOLS" else "MENU") }
                 IconKey(Icons.Rounded.Info, L("Bilgi", "Info", "Info"), Modifier.weight(1f).fillMaxHeight(), label = L("Bilgi", "Info", "Info")) { Tv.button("INFO") }
                 IconKey(Icons.Rounded.FormatListNumbered, L("Kanal listesi", "Channel list", "Lista kanałów"), Modifier.weight(1f).fillMaxHeight(), label = L("Kanallar", "Channels", "Kanały"), onClick = onChannels)
                 IconKey(Icons.Rounded.Input, L("Giriş", "Input", "Źródło"), Modifier.weight(1f).fillMaxHeight(), label = L("Giriş", "Input", "Źródło"), onClick = onInputs)
             }
-            if (Tv.isBeko) {
-                Spacer(Modifier.height(8.dp))
-                MediaRow()
+            if (isBeko) {
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "GUIDE" to L("Rehber", "Guide", "EPG"),
+                        "SUBTITLE" to L("Altyazı", "Sub", "Napisy"),
+                        "LANGUAGE" to L("Dil", "Lang", "Język"),
+                        "FAV" to L("Favori", "Fav", "Ulub."),
+                    ).forEach { (code, lbl) ->
+                        KeyCap(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(10.dp), desc = lbl, onClick = { Tv.button(code) }) {
+                            Text(lbl, style = T.key.copy(color = K.Ink, fontSize = 11.sp), maxLines = 1)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().height(22.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "RED" to Color(0xFFD93829),
+                        "GREEN" to Color(0xFF2E9E4F),
+                        "YELLOW" to Color(0xFFE0B022),
+                        "BLUE" to Color(0xFF2B6FD6),
+                    ).forEach { (code, col) ->
+                        Box(
+                            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(col).clickable { Tv.button(code) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconKey(Icons.Rounded.FastRewind, L("Geri sar", "Rewind", "Przewiń do tyłu"), Modifier.weight(1f).fillMaxHeight(), repeat = true) { Tv.rewind() }
+                    IconKey(Icons.Rounded.PlayArrow, L("Oynat", "Play", "Odtwórz"), Modifier.weight(1f).fillMaxHeight()) { Tv.play() }
+                    IconKey(Icons.Rounded.Pause, L("Duraklat", "Pause", "Pauza"), Modifier.weight(1f).fillMaxHeight()) { Tv.pause() }
+                    IconKey(Icons.Rounded.FastForward, L("İleri sar", "Fast forward", "Przewiń do przodu"), Modifier.weight(1f).fillMaxHeight(), repeat = true) { Tv.forward() }
+                }
             }
         } else {
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -689,6 +789,7 @@ private fun ChannelSheet(onClose: () -> Unit) {
     LaunchedEffect(Unit) { Tv.channels(); loaded = true }
     val list: List<Channel>? = if (cached.isEmpty() && !loaded) null else cached
     val cur by Tv.channel.collectAsState()
+    val favs by Tv.favorites.collectAsState()
     var q by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -705,15 +806,94 @@ private fun ChannelSheet(onClose: () -> Unit) {
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(l.filter { q.isBlank() || it.name.contains(q, true) || it.number.startsWith(q) }, key = { it.id }) { c ->
                     val on = c.id == cur?.id
+                    val isFav = favs.any { it.id == c.id || (c.number.isNotBlank() && it.number == c.number) }
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) K.Orange.copy(alpha = 0.12f) else Color.Transparent)
-                            .clickable { Tv.openChannel(c); onClose() }.padding(horizontal = 12.dp, vertical = 12.dp),
+                            .clickable { Tv.openChannel(c); onClose() }.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(c.number, style = T.bodyB.copy(color = if (on) K.Orange else K.Soft), modifier = Modifier.width(52.dp))
-                        Text(c.name, style = T.bodyB, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(c.name, style = T.bodyB, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { Tv.toggleFavorite(c) }) {
+                            Icon(
+                                if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                L("Favori", "Favorite", "Ulubiony"),
+                                tint = if (isFav) K.Orange else K.Soft.copy(alpha = 0.5f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSwitcherSheet(onClose: () -> Unit) {
+    val saved by Tv.saved.collectAsState()
+    val curIp = Tv.ip
+    val curBrand by Tv.activeBrand.collectAsState()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+        Text(L("Televizyonlar", "TVs", "Telewizory"), style = T.h)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            L("Kayıtlı televizyonlar arasında tek dokunuşla geçiş yapabilirsin.", "Switch between saved TVs with one tap.", "Przełączaj się między zapisanymi telewizorami jednym dotknięciem."),
+            style = T.small,
+        )
+        Spacer(Modifier.height(12.dp))
+        saved.forEach { tv ->
+            val active = tv.ip == curIp && tv.brand == curBrand
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (active) K.Orange.copy(alpha = 0.14f) else K.Key)
+                    .clickable {
+                        if (!active) Tv.switchTo(tv)
+                        onClose()
+                    }
+                    .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(if (active) K.Orange else K.Dark), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Tv, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tv.name, style = T.bodyB, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (tv.brand == TvBrand.BEKO) "Beko" else "LG",
+                            style = T.key.copy(color = Color.White, fontSize = 10.sp),
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (tv.brand == TvBrand.BEKO) K.Orange else K.Dark).padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                    Text(tv.ip, style = T.small)
+                }
+                if (active) {
+                    Icon(Icons.Rounded.Check, null, tint = K.Orange, modifier = Modifier.padding(horizontal = 8.dp).size(22.dp))
+                } else {
+                    IconButton(onClick = { Tv.removeSaved(tv.id) }) {
+                        Icon(Icons.Rounded.DeleteOutline, L("Sil", "Remove", "Usuń"), tint = K.Soft, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        KeyCap(
+            Modifier.fillMaxWidth().height(50.dp),
+            tone = Tone.DARK,
+            shape = RoundedCornerShape(16.dp),
+            desc = L("Yeni televizyon ekle", "Add another TV", "Dodaj kolejny telewizor"),
+            onClick = { onClose(); Tv.startAddTv() },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(L("Yeni televizyon ekle", "Add another TV", "Dodaj kolejny telewizor"), style = T.bodyB.copy(color = Color.White))
             }
         }
     }
@@ -1084,7 +1264,7 @@ fun PhoneBattery(color: Color = K.Soft) {
 }
 
 @Composable
-private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
+private fun MenuDialog(onChangePin: () -> Unit, onSwitchTv: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val act = ctx as? android.app.Activity
     val kiosk by Kiosk.on.collectAsState()
@@ -1261,8 +1441,10 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                     ),
                     style = T.small,
                 )
+                Spacer(Modifier.height(8.dp))
+                MenuItem(L("Televizyon değiştir / ekle", "Switch or add TV", "Zmień lub dodaj telewizor")) { onClose(); onSwitchTv() }
                 Spacer(Modifier.height(6.dp))
-                MenuItem(L("Başka televizyona bağlan", "Connect to another TV", "Połącz z innym telewizorem"), danger = true) { confirmForget = true }
+                MenuItem(L("Tüm televizyonları unut", "Forget all TVs", "Zapomnij wszystkie telewizory"), danger = true) { confirmForget = true }
 
                 Spacer(Modifier.height(28.dp))
                 About(Modifier.fillMaxWidth())
@@ -1596,6 +1778,15 @@ fun About(modifier: Modifier = Modifier) {
                 }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         )
+        if (upd is UpdateState.Available && (upd as UpdateState.Available).info.notes.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                (upd as UpdateState.Available).info.notes,
+                style = T.small.copy(color = K.Ink),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(K.Key).padding(10.dp),
+            )
+        }
         if (upd is UpdateState.Error) {
             Spacer(Modifier.height(4.dp))
             Text((upd as UpdateState.Error).message, style = T.small.copy(color = K.Red), textAlign = TextAlign.Center)

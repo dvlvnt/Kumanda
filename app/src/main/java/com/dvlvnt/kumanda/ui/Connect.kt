@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tv
@@ -68,7 +70,9 @@ import com.dvlvnt.kumanda.net.TvBrand
 fun Connect() {
     val ctx = LocalContext.current
     val state by Tv.state.collectAsState()
+    val adding by Tv.addingNew.collectAsState()
     val err by Tv.error.collectAsState()
+    if (adding) BackHandler { Tv.cancelAddTv() }
     var found by remember { mutableStateOf<List<Found>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
@@ -87,7 +91,20 @@ fun Connect() {
         Modifier.fillMaxSize().background(K.Body).safeDrawingPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(24.dp),
     ) {
-        Spacer(Modifier.height(12.dp))
+        UpdateBanner()
+        if (adding) {
+            Row(
+                Modifier.clip(RoundedCornerShape(12.dp)).clickable { Tv.cancelAddTv() }.padding(vertical = 6.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = K.Ink, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(L("Kumandaya dön", "Back to remote", "Wróć do pilota"), style = T.bodyB)
+            }
+            Spacer(Modifier.height(6.dp))
+        } else {
+            Spacer(Modifier.height(12.dp))
+        }
         TvArt(state)
         Spacer(Modifier.height(24.dp))
 
