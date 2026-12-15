@@ -79,7 +79,7 @@ object Updater {
         scope.launch {
             val res = runCatching {
                 val req = Request.Builder()
-                    .url(VERSION_URL)
+                    .url("$VERSION_URL?t=${System.currentTimeMillis()}")
                     .header("Cache-Control", "no-cache")
                     .build()
                 client.newCall(req).execute().use { r ->
