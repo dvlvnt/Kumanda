@@ -23,6 +23,7 @@ import com.dvlvnt.kumanda.ui.K
 import com.dvlvnt.kumanda.ui.KTheme
 import com.dvlvnt.kumanda.ui.Remote
 import com.dvlvnt.kumanda.ui.Standby
+import com.dvlvnt.kumanda.ui.UpdatePrompt
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Tv.init(this)
         Lang.init(this)
+        Updater.check(this, manual = false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(K.Body.toArgb(), K.Body.toArgb()),
             navigationBarStyle = SystemBarStyle.light(K.Body.toArgb(), K.Body.toArgb()),
@@ -63,6 +65,7 @@ class MainActivity : ComponentActivity() {
                         if (r) Remote() else Connect()
                     }
                     AnimatedVisibility(dim, enter = fadeIn(tween(900)), exit = fadeOut(tween(150))) { Standby() }
+                    UpdatePrompt()
                 }
             }
         }
@@ -148,6 +151,7 @@ class ShareActivity : Activity() {
         super.onCreate(savedInstanceState)
         Tv.init(this)
         Lang.init(this)
+        Updater.check(this, manual = false)
         val text = intent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         val url = Regex("https?://\\S+").find(text)?.value ?: text.trim()
         if (url.isBlank() || Tv.ip == null) {

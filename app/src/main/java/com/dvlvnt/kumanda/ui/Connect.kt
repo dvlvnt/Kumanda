@@ -57,9 +57,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dvlvnt.kumanda.net.Beko
 import com.dvlvnt.kumanda.net.Found
 import com.dvlvnt.kumanda.net.St
 import com.dvlvnt.kumanda.net.Tv
+import com.dvlvnt.kumanda.net.TvBrand
 
 /** Televizyonu bul, eşleş. */
 @Composable
@@ -71,6 +73,7 @@ fun Connect() {
     var scanning by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
     var manual by remember { mutableStateOf("") }
+    var manualBrand by remember { mutableStateOf(TvBrand.LG) }
     var showManual by remember { mutableStateOf(false) }
 
     LaunchedEffect(round) {
@@ -134,7 +137,17 @@ fun Connect() {
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(f.name, style = T.bodyB)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(f.name, style = T.bodyB)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (f.brand == TvBrand.BEKO) "Beko" else "LG",
+                                style = T.key.copy(color = Color.White, fontSize = 11.sp),
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                    .background(if (f.brand == TvBrand.BEKO) K.Orange else K.Dark)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
                         Text(f.ip, style = T.small)
                     }
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = K.Orange)
@@ -151,8 +164,31 @@ fun Connect() {
             )
         } else {
             Text(L("Elle bağlan", "Connect manually", "Połącz ręcznie"), style = T.h)
-            Spacer(Modifier.height(4.dp))
-            Text(L("Televizyonda: Ayarlar → Ağ → Wi-Fi bağlantısı → Gelişmiş ayarlar. Orada IP adresi yazar (örneğin 192.168.1.34).", "On the TV: Settings → Network → Wi-Fi connection → Advanced settings. The IP address is shown there (e.g. 192.168.1.34).", "Na telewizorze: Ustawienia → Sieć → Połączenie Wi-Fi → Ustawienia zaawansowane. Tam jest adres IP (np. 192.168.1.34)."), style = T.small)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(K.KeyEdge.copy(alpha = 0.35f)).padding(3.dp)) {
+                listOf(TvBrand.LG to "LG (webOS)", TvBrand.BEKO to "Beko / Arçelik / Grundig").forEach { (b, label) ->
+                    val on = manualBrand == b
+                    Box(
+                        Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(10.dp))
+                            .background(if (on) K.Key else Color.Transparent)
+                            .clickable { manualBrand = b },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(label, style = T.key.copy(color = if (on) K.Ink else K.Soft, fontSize = 12.sp), maxLines = 1) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (manualBrand == TvBrand.BEKO) L(
+                    "Televizyonda: Menü → Ayarlar → Ağ ayarları. Orada IP adresi yazar (örneğin 192.168.1.34).",
+                    "On the TV: Menu → Settings → Network settings. The IP address is shown there (e.g. 192.168.1.34).",
+                    "Na telewizorze: Menu → Ustawienia → Ustawienia sieci. Tam jest adres IP (np. 192.168.1.34).",
+                ) else L(
+                    "Televizyonda: Ayarlar → Ağ → Wi-Fi bağlantısı → Gelişmiş ayarlar. Orada IP adresi yazar (örneğin 192.168.1.34).",
+                    "On the TV: Settings → Network → Wi-Fi connection → Advanced settings. The IP address is shown there (e.g. 192.168.1.34).",
+                    "Na telewizorze: Ustawienia → Sieć → Połączenie Wi-Fi → Ustawienia zaawansowane. Tam jest adres IP (np. 192.168.1.34).",
+                ),
+                style = T.small,
+            )
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -165,7 +201,17 @@ fun Connect() {
                 )
                 Spacer(Modifier.width(10.dp))
                 val ok = Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(manual)
-                KeyCap(Modifier.size(56.dp), tone = if (ok) Tone.ORANGE else Tone.LIGHT, onClick = { if (ok) Tv.connect(Found(manual, "LG televizyon")) }) {
+                KeyCap(
+                    Modifier.size(56.dp),
+                    tone = if (ok) Tone.ORANGE else Tone.LIGHT,
+                    onClick = {
+                        if (ok) {
+                            val nm = if (manualBrand == TvBrand.BEKO) "Beko TV" else "LG televizyon"
+                            val pt = if (manualBrand == TvBrand.BEKO) Beko.DEFAULT_PORT else 0
+                            Tv.connect(Found(manual, nm, manualBrand, pt))
+                        }
+                    },
+                ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, L("Bağlan", "Connect", "Połącz"), tint = if (ok) Color.White else K.KeyEdge)
                 }
             }

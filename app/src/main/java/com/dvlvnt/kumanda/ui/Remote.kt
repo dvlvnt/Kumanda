@@ -162,6 +162,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import com.dvlvnt.kumanda.Idle
 import com.dvlvnt.kumanda.Lang
 import com.dvlvnt.kumanda.Kiosk
+import com.dvlvnt.kumanda.UpdateState
+import com.dvlvnt.kumanda.Updater
 import com.dvlvnt.kumanda.net.AppItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -185,7 +187,8 @@ fun Remote() {
     val muted by Tv.muted.collectAsState()
     val vol by Tv.volume.collectAsState()
     val note by Tv.note.collectAsState()
-    var tab by remember { mutableIntStateOf(when (Tv.start) { 0 -> 0; 3 -> 2; else -> 1 }) }
+    val isBeko = Tv.isBeko
+    var tab by remember { mutableIntStateOf(if (isBeko) 1 else when (Tv.start) { 0 -> 0; 3 -> 2; else -> 1 }) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     val scope = rememberCoroutineScope()
     val ready = state == St.READY
@@ -206,15 +209,21 @@ fun Remote() {
             LaunchedEffect(state) { showBanner = false; if (state != St.READY) { delay(5000); showBanner = true } }
             if (!ready && showBanner) Banner(state)
 
-            Tabs(tab) { tab = it }
-            Spacer(Modifier.height(12.dp))
+            if (!isBeko) {
+                Tabs(tab) { tab = it }
+                Spacer(Modifier.height(12.dp))
+            }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AnimatedContent(tab, transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(80)) }, label = "tab") { t ->
-                    when (t) {
-                        0 -> TouchTab()
-                        1 -> KeysTab(onChannels = { sheet = Sheet.CHANNELS }, onInputs = { sheet = Sheet.INPUTS })
-                        else -> AppsTab()
+                if (isBeko) {
+                    KeysTab(onChannels = { sheet = Sheet.CHANNELS }, onInputs = { Tv.button("SOURCE") })
+                } else {
+                    AnimatedContent(tab, transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(80)) }, label = "tab") { t ->
+                        when (t) {
+                            0 -> TouchTab()
+                            1 -> KeysTab(onChannels = { sheet = Sheet.CHANNELS }, onInputs = { sheet = Sheet.INPUTS })
+                            else -> AppsTab()
+                        }
                     }
                 }
             }
@@ -317,6 +326,7 @@ private fun Header(state: St, onMenu: () -> Unit, onLogo: (Offset) -> Unit = {},
                     Spacer(Modifier.width(8.dp))
                     Text(c.name.ifBlank { L("Kanal ${c.number}", "Channel ${c.number}", "Kanał ${c.number}") }, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                state == St.READY && Tv.isBeko -> Text(Tv.name, style = T.h.copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // bir uygulama açık: simgesi ve adı (Netflix, YouTube…)
                 state == St.READY && !isHome -> Row(verticalAlignment = Alignment.CenterVertically) {
                     val app = appsList.firstOrNull { it.id == fg }
@@ -397,12 +407,21 @@ private fun Dock(muted: Boolean, vol: Int, onType: () -> Unit) {
         val prev by Tv.previous.collectAsState()
         Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconKey(Icons.AutoMirrored.Rounded.ArrowBack, L("Geri", "Back", "Wstecz"), Modifier.weight(1f).fillMaxHeight(), label = L("Geri", "Back", "Wstecz")) { Tv.button("BACK") }
-            IconKey(Icons.Rounded.Home, L("Ana ekran", "Home", "Start"), Modifier.weight(1f).fillMaxHeight(), label = L("Ana", "Home", "Start")) { Tv.button("HOME") }
+            IconKey(
+                Icons.Rounded.Home,
+                if (Tv.isBeko) L("Menü", "Menu", "Menu") else L("Ana ekran", "Home", "Start"),
+                Modifier.weight(1f).fillMaxHeight(),
+                label = if (Tv.isBeko) L("Menü", "Menu", "Menu") else L("Ana", "Home", "Start"),
+            ) { Tv.button(if (Tv.isBeko) "MENU" else "HOME") }
             IconKey(
                 Icons.Rounded.SwapHoriz, L("Önceki kanal ya da uygulama", "Previous channel or app", "Poprzedni kanał lub aplikacja"),
                 Modifier.weight(1f).fillMaxHeight(), tone = if (prev != null) Tone.DARK else Tone.LIGHT, label = L("Önceki", "Last", "Poprz."),
             ) { Tv.goPrevious() }
-            IconKey(Icons.Rounded.Keyboard, L("Yaz", "Type", "Pisz"), Modifier.weight(1f).fillMaxHeight(), label = L("Yaz", "Type", "Pisz"), onClick = onType)
+            if (Tv.isBeko) {
+                IconKey(Icons.Rounded.Close, L("Çıkış", "Exit", "Wyjdź"), Modifier.weight(1f).fillMaxHeight(), label = L("Çıkış", "Exit", "Wyjdź")) { Tv.button("EXIT") }
+            } else {
+                IconKey(Icons.Rounded.Keyboard, L("Yaz", "Type", "Pisz"), Modifier.weight(1f).fillMaxHeight(), label = L("Yaz", "Type", "Pisz"), onClick = onType)
+            }
         }
         VolumePill(Modifier.fillMaxWidth().height(68.dp), muted, vol)
     }
@@ -572,10 +591,14 @@ private fun KeysTab(onChannels: () -> Unit, onInputs: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) { DPad() }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconKey(Icons.Rounded.Settings, L("Ayarlar", "Settings", "Ustawienia"), Modifier.weight(1f).fillMaxHeight(), label = L("Ayarlar", "Settings", "Ustawienia")) { Tv.button("MENU") }
+                IconKey(Icons.Rounded.Settings, L("Ayarlar", "Settings", "Ustawienia"), Modifier.weight(1f).fillMaxHeight(), label = L("Ayarlar", "Settings", "Ustawienia")) { Tv.button(if (Tv.isBeko) "TOOLS" else "MENU") }
                 IconKey(Icons.Rounded.Info, L("Bilgi", "Info", "Info"), Modifier.weight(1f).fillMaxHeight(), label = L("Bilgi", "Info", "Info")) { Tv.button("INFO") }
                 IconKey(Icons.Rounded.FormatListNumbered, L("Kanal listesi", "Channel list", "Lista kanałów"), Modifier.weight(1f).fillMaxHeight(), label = L("Kanallar", "Channels", "Kanały"), onClick = onChannels)
                 IconKey(Icons.Rounded.Input, L("Giriş", "Input", "Źródło"), Modifier.weight(1f).fillMaxHeight(), label = L("Giriş", "Input", "Źródło"), onClick = onInputs)
+            }
+            if (Tv.isBeko) {
+                Spacer(Modifier.height(8.dp))
+                MediaRow()
             }
         } else {
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1227,7 +1250,15 @@ private fun MenuDialog(onChangePin: () -> Unit, onClose: () -> Unit) {
                 Text("${Tv.name}  ·  ${Tv.ip ?: "-"}", style = T.body)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    L("Kapalı televizyonu açabilmek için televizyonda Ayarlar → Genel → Cihazlar → “Mobil ile TV'yi aç” açık olmalı. Telefonun ses tuşları televizyonun sesini değiştirir.", "To turn the TV on from off, enable Settings → General → Devices → “Turn on via Mobile” on the TV. The phone's volume keys change the TV volume.", "Aby włączać wyłączony telewizor, włącz na nim Ustawienia → Ogólne → Urządzenia → „Włącz przez urządzenie mobilne”. Przyciski głośności telefonu zmieniają głośność telewizora."),
+                    if (Tv.isBeko) L(
+                        "Beko / Arçelik / Grundig Smart TV (port ${Tv.port}). Telefonun ses tuşları televizyonun sesini değiştirir.",
+                        "Beko / Arçelik / Grundig Smart TV (port ${Tv.port}). The phone's volume keys change the TV volume.",
+                        "Beko / Arçelik / Grundig Smart TV (port ${Tv.port}). Przyciski głośności telefonu zmieniają głośność telewizora.",
+                    ) else L(
+                        "Kapalı televizyonu açabilmek için televizyonda Ayarlar → Genel → Cihazlar → “Mobil ile TV'yi aç” açık olmalı. Telefonun ses tuşları televizyonun sesini değiştirir.",
+                        "To turn the TV on from off, enable Settings → General → Devices → “Turn on via Mobile” on the TV. The phone's volume keys change the TV volume.",
+                        "Aby włączać wyłączony telewizor, włącz na nim Ustawienia → Ogólne → Urządzenia → „Włącz przez urządzenie mobilne”. Przyciski głośności telefonu zmieniają głośność telewizora.",
+                    ),
                     style = T.small,
                 )
                 Spacer(Modifier.height(6.dp))
@@ -1531,6 +1562,44 @@ fun About(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(6.dp))
         Text(L("Geliştirici", "Developer", "Twórca"), style = T.small)
         Text("lvnt", style = T.bodyB.copy(fontSize = 16.sp, letterSpacing = 2.sp))
+        Spacer(Modifier.height(12.dp))
+        val upd by Updater.state.collectAsState()
+        val label = when (val u = upd) {
+            UpdateState.Checking -> L("Denetleniyor…", "Checking…", "Sprawdzanie…")
+            UpdateState.UpToDate -> L("Güncel ✓", "Up to date ✓", "Aktualna ✓")
+            is UpdateState.Available -> L("Yeni sürüm: v${u.info.versionName}", "New version: v${u.info.versionName}", "Nowa wersja: v${u.info.versionName}")
+            is UpdateState.Downloading -> L("İndiriliyor…", "Downloading…", "Pobieranie…")
+            is UpdateState.Ready -> L("Yüklemeye hazır", "Ready to install", "Gotowe do instalacji")
+            is UpdateState.Error -> L("Tekrar dene", "Try again", "Spróbuj ponownie")
+            UpdateState.Idle -> L("Güncellemeleri denetle", "Check for updates", "Sprawdź aktualizacje")
+        }
+        Text(
+            label,
+            style = T.key.copy(
+                color = when (upd) {
+                    is UpdateState.Available, is UpdateState.Ready -> Color.White
+                    UpdateState.UpToDate -> K.Green
+                    is UpdateState.Error -> K.Red
+                    else -> K.Orange
+                },
+                fontSize = 13.sp,
+            ),
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (upd is UpdateState.Available || upd is UpdateState.Ready) K.Orange else K.Key)
+                .clickable {
+                    when (val u = upd) {
+                        is UpdateState.Available -> Updater.downloadAndInstall(ctx, u.info)
+                        is UpdateState.Ready -> Updater.install(ctx, u.file)
+                        else -> Updater.check(ctx, manual = true)
+                    }
+                }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        if (upd is UpdateState.Error) {
+            Spacer(Modifier.height(4.dp))
+            Text((upd as UpdateState.Error).message, style = T.small.copy(color = K.Red), textAlign = TextAlign.Center)
+        }
     }
 }
 

@@ -11,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -37,8 +39,9 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
 enum class St { IDLE, CONNECTING, PROMPT, READY, FAIL }
+enum class TvBrand { LG, BEKO }
 
-data class Found(val ip: String, val name: String)
+data class Found(val ip: String, val name: String, val brand: TvBrand = TvBrand.LG, val port: Int = 0)
 data class AppItem(val id: String, val title: String, val icon: String?)
 data class Channel(val id: String, val number: String, val name: String)
 data class Input(val id: String, val label: String, val connected: Boolean)
@@ -103,6 +106,10 @@ object Tv {
         val pl = previous.value ?: run { say(L("Henüz önceki bir yer yok", "Nothing to go back to yet", "Nie ma jeszcze poprzedniego miejsca")); return }
         say(L("Dönülüyor: ", "Back to: ", "Powrót do: ") + (placeName(pl) ?: ""))
         scope.launch {
+            if (isBeko) {
+                pl.ch?.let { openChannel(it) }
+                return@launch
+            }
             if (pl.app == LIVE) {
                 if (foreground.value != LIVE) { fire("ssap://system.launcher/launch", JSONObject().put("id", LIVE)); delay(900) }
                 pl.ch?.let { openChannel(it) }
@@ -130,7 +137,10 @@ object Tv {
 
     val ip: String? get() = p.getString("ip", null)
     val name: String get() = p.getString("name", L("Televizyon", "TV", "Telewizor"))!!
-    val paired: Boolean get() = p.getString("key", null) != null
+    val brand: TvBrand get() = if (::p.isInitialized && p.getString("brand", "LG") == "BEKO") TvBrand.BEKO else TvBrand.LG
+    val isBeko: Boolean get() = brand == TvBrand.BEKO
+    val port: Int get() = if (::p.isInitialized) p.getInt("port", Beko.DEFAULT_PORT) else Beko.DEFAULT_PORT
+    val paired: Boolean get() = if (isBeko) ip != null else p.getString("key", null) != null
 
     // ---------------- ayar şifresi ----------------
     val hasPin: Boolean get() = p.getString("pin_h", null) != null
@@ -222,16 +232,52 @@ object Tv {
 
     fun connect(target: Found? = null) {
         if (target != null) {
-            if (target.ip != ip) p.edit().remove("key").remove("pin").remove("mac").apply()
-            p.edit().putString("ip", target.ip).putString("name", target.name).apply()
+            if (target.ip != ip || target.brand != brand) p.edit().remove("key").remove("pin").remove("mac").apply()
+            p.edit()
+                .putString("ip", target.ip)
+                .putString("name", target.name)
+                .putString("brand", target.brand.name)
+                .putInt("port", if (target.port > 0) target.port else Beko.DEFAULT_PORT)
+                .apply()
+            channelList.value = emptyList()
+            channelsAt = 0L
+            previous.value = null
+            here = null
         }
         val host = ip ?: return
         close()
         val my = ++gen
         state.value = St.CONNECTING
         error.value = null
+        if (isBeko) {
+            connectBeko(host, port, my)
+            return
+        }
         val order = if (p.getBoolean("plain", false)) listOf("ws://$host:3000", "wss://$host:3001") else listOf("wss://$host:3001", "ws://$host:3000")
         open(order, 0, my)
+    }
+
+    private fun connectBeko(host: String, port: Int, my: Int) {
+        scope.launch {
+            val ok = Beko.probe(host, port)
+            if (my != gen) return@launch
+            if (!ok) {
+                lost(my, null)
+                return@launch
+            }
+            volume.value = -1
+            muted.value = false
+            foreground.value = LIVE
+            state.value = St.READY
+            error.value = null
+            channels(force = true)
+            refreshChannel()
+            while (my == gen && state.value == St.READY) {
+                delay(15_000)
+                if (my != gen || state.value != St.READY) break
+                refreshChannel()
+            }
+        }
     }
 
     /** Uygulama öne gelince bağlı değilse yeniden dener. */
@@ -298,18 +344,21 @@ object Tv {
     private suspend fun relocate() {
         val c = appCtx ?: return
         val found = runCatching { discover(c) }.getOrDefault(emptyList())
-        if (found.isEmpty() || found.any { it.ip == ip }) return
+        if (found.isEmpty() || found.any { it.ip == ip && it.brand == brand }) return
         val name = p.getString("name", null)
-        val tv = found.firstOrNull { it.name == name } ?: found.singleOrNull() ?: return
+        val sameBrand = found.filter { it.brand == brand }
+        val tv = sameBrand.firstOrNull { it.name == name } ?: sameBrand.singleOrNull() ?: return
         p.edit().putString("ip", tv.ip).apply()
     }
 
     /** Ekran açılınca: bağlı görünüyorsa gerçekten bağlı mı diye bakar, değilse hemen yeniden bağlanır. */
     fun wakeCheck() {
-        if (ip == null) return
+        val host = ip ?: return
         when (state.value) {
             St.READY -> scope.launch {
-                val ok = withTimeoutOrNull(2500) { ask("ssap://audio/getVolume") } != null
+                val ok = withTimeoutOrNull(2500) {
+                    if (isBeko) Beko.probe(host, port) else ask("ssap://audio/getVolume") != null
+                } == true
                 if (!ok && state.value == St.READY) connect()
             }
             St.IDLE, St.FAIL -> connect()
@@ -463,23 +512,33 @@ object Tv {
         pointer?.send(sb.toString())
     }
 
-    fun move(dx: Int, dy: Int) = pt("move", "dx" to dx, "dy" to dy, "down" to 0)
-    fun click() = pt("click")
-    fun scroll(dy: Int) = pt("scroll", "dx" to 0, "dy" to dy)
-    fun button(name: String) {
-        if (pointer != null) pt("button", "name" to name)
+    private fun bekoKey(name: String) {
+        val host = ip ?: return
+        if (state.value != St.READY) return
+        scope.launch { Beko.sendKey(host, port, name) }
     }
 
-    fun volUp() = fire("ssap://audio/volumeUp")
-    fun volDown() = fire("ssap://audio/volumeDown")
-    fun mute() = fire("ssap://audio/setMute", JSONObject().put("mute", !muted.value))
-    fun powerOff() = fire("ssap://system/turnOff")
-    fun play() = fire("ssap://media.controls/play")
-    fun pause() = fire("ssap://media.controls/pause")
-    fun rewind() = fire("ssap://media.controls/rewind")
-    fun forward() = fire("ssap://media.controls/fastForward")
-    fun chUp() { fire("ssap://tv/channelUp"); recheck() }
-    fun chDown() { fire("ssap://tv/channelDown"); recheck() }
+    fun move(dx: Int, dy: Int) { if (!isBeko) pt("move", "dx" to dx, "dy" to dy, "down" to 0) }
+    fun click() { if (!isBeko) pt("click") }
+    fun scroll(dy: Int) { if (!isBeko) pt("scroll", "dx" to 0, "dy" to dy) }
+    fun button(name: String) {
+        if (isBeko) bekoKey(name)
+        else if (pointer != null) pt("button", "name" to name)
+    }
+
+    fun volUp() = if (isBeko) bekoKey("VOL_UP") else fire("ssap://audio/volumeUp")
+    fun volDown() = if (isBeko) bekoKey("VOL_DOWN") else fire("ssap://audio/volumeDown")
+    fun mute() {
+        if (isBeko) { muted.value = !muted.value; bekoKey("MUTE") }
+        else fire("ssap://audio/setMute", JSONObject().put("mute", !muted.value))
+    }
+    fun powerOff() = if (isBeko) bekoKey("POWER") else fire("ssap://system/turnOff")
+    fun play() = if (isBeko) bekoKey("PLAY") else fire("ssap://media.controls/play")
+    fun pause() = if (isBeko) bekoKey("PAUSE") else fire("ssap://media.controls/pause")
+    fun rewind() = if (isBeko) bekoKey("REWIND") else fire("ssap://media.controls/rewind")
+    fun forward() = if (isBeko) bekoKey("FORWARD") else fire("ssap://media.controls/fastForward")
+    fun chUp() { if (isBeko) bekoKey("CH_UP") else fire("ssap://tv/channelUp"); recheck() }
+    fun chDown() { if (isBeko) bekoKey("CH_DOWN") else fire("ssap://tv/channelDown"); recheck() }
     fun launch(id: String) = fire("ssap://system.launcher/launch", JSONObject().put("id", id))
     fun type(text: String) = fire("ssap://com.webos.service.ime/insertText", JSONObject().put("text", text).put("replace", 0))
     fun erase(n: Int) = fire("ssap://com.webos.service.ime/deleteCharacters", JSONObject().put("count", n))
@@ -563,6 +622,12 @@ object Tv {
 
     suspend fun channels(force: Boolean = false): List<Channel> {
         if (!force && channelList.value.isNotEmpty() && System.currentTimeMillis() - channelsAt < 30 * 60_000L) return channelList.value
+        if (isBeko) {
+            val host = ip ?: return channelList.value
+            val l = Beko.getChannelList(host, port)
+            if (l.isNotEmpty()) { channelList.value = l; channelsAt = System.currentTimeMillis() }
+            return channelList.value
+        }
         val r = ask("ssap://tv/getChannelList") ?: return channelList.value
         val a = r.optJSONArray("channelList") ?: return channelList.value
         val l = (0 until a.length()).map { a.getJSONObject(it) }
@@ -574,6 +639,11 @@ object Tv {
 
     /** Şu anki kanalı televizyondan sorar (bazı modeller değişince haber vermiyor). */
     suspend fun refreshChannel() {
+        if (isBeko) {
+            val host = ip ?: return
+            Beko.getCurrentChannel(host, port)?.let { channel.value = it; track() }
+            return
+        }
         val r = ask("ssap://tv/getCurrentChannel") ?: return
         val id = r.optString("channelId")
         if (id.isNotBlank()) { channel.value = Channel(id, r.optString("channelNumber"), r.optString("channelName")); track() }
@@ -582,7 +652,14 @@ object Tv {
     private fun recheck() = scope.launch { delay(1200); refreshChannel(); delay(2500); refreshChannel() }
 
     fun openChannel(c: Channel) {
-        fire("ssap://tv/openChannel", JSONObject().put("channelId", c.id))
+        if (isBeko) {
+            val host = ip ?: return
+            val svc = c.id.substringBefore(':', "DTV").ifBlank { "DTV" }
+            val num = c.number.ifBlank { c.id.substringAfter(':', "") }
+            if (num.isNotBlank()) scope.launch { Beko.setChannel(host, port, num, svc) }
+        } else {
+            fire("ssap://tv/openChannel", JSONObject().put("channelId", c.id))
+        }
         channel.value = c // hemen göster, sonra televizyondan doğrula
         track()
         recheck()
@@ -644,9 +721,18 @@ object Tv {
         }
     }
 
-    // ---------------- arama (SSDP) ----------------
+    // ---------------- arama (SSDP + Beko ağ taraması) ----------------
 
-    suspend fun discover(c: Context): List<Found> = withContext(Dispatchers.IO) {
+    suspend fun discover(c: Context): List<Found> = coroutineScope {
+        val lgDeferred = async(Dispatchers.IO) { discoverLg(c) }
+        val bekoDeferred = async(Dispatchers.IO) { Beko.scanSubnet() }
+        val out = LinkedHashMap<String, Found>()
+        lgDeferred.await().forEach { out[it.ip] = it }
+        bekoDeferred.await().forEach { out.putIfAbsent(it.ip, it) }
+        out.values.toList()
+    }
+
+    private suspend fun discoverLg(c: Context): List<Found> = withContext(Dispatchers.IO) {
         val wm = c.applicationContext.getSystemService(WifiManager::class.java)
         val lock = wm.createMulticastLock("kumanda").apply { setReferenceCounted(false); acquire() }
         val out = LinkedHashMap<String, Found>()
@@ -656,7 +742,7 @@ object Tv {
                 val msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n" +
                     "ST: urn:lge-com:service:webos-second-screen:1\r\n\r\n").toByteArray()
                 val group = InetAddress.getByName("239.255.255.250")
-                val end = System.currentTimeMillis() + 4000
+                val end = System.currentTimeMillis() + 3500
                 var sent = 0
                 val buf = ByteArray(2048)
                 while (System.currentTimeMillis() < end) {
@@ -672,7 +758,7 @@ object Tv {
                         }
                         val nm = hdr["dlnadevicename.lge.com"]?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
                             ?: "LG televizyon"
-                        out[ipAddr] = Found(ipAddr, nm)
+                        out[ipAddr] = Found(ipAddr, nm, TvBrand.LG)
                     } catch (_: java.net.SocketTimeoutException) {
                     }
                 }

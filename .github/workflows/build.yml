@@ -49,16 +49,36 @@ jobs:
           echo "KUMANDA_KS=$RUNNER_TEMP/kumanda.jks" >> "$GITHUB_ENV"
           echo "KUMANDA_KS_PASS=$PASS" >> "$GITHUB_ENV"
 
+      - name: Sürüm bilgisi
+        run: |
+          VC=$((100 + GITHUB_RUN_NUMBER))
+          VN="1.1.${GITHUB_RUN_NUMBER}"
+          echo "VERSION_CODE=$VC" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VN" >> "$GITHUB_ENV"
+
       - name: APK derle
         run: gradle :app:assembleDebug --stacktrace
 
-      - name: APK dosyasını hazırla
-        run: cp app/build/outputs/apk/debug/app-debug.apk kumanda.apk
+      - name: APK ve sürüm dosyasını hazırla
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk kumanda.apk
+          export NOTES="$(git log -1 --pretty=%s)"
+          python3 -c '
+          import json, os
+          print(json.dumps({
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionName": os.environ["VERSION_NAME"],
+              "apkUrl": "https://github.com/dvlvnt/Kumanda/releases/download/latest/kumanda.apk",
+              "notes": os.environ.get("NOTES", ""),
+          }, ensure_ascii=False, indent=2))
+          ' > version.json
 
       - name: Release olarak yayınla
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Kumanda
-          files: kumanda.apk
+          files: |
+            kumanda.apk
+            version.json
           make_latest: true
